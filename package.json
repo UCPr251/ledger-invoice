@@ -16,7 +16,7 @@
   "packageManager": "pnpm@12.14.0",
   "scripts": {
     "check": "tsc --noEmit",
-    "test": "node --test \"src/domain/**/*.test.ts\" \"src/storage/**/*.test.ts\"",
+    "test": "node --test \"test/**/*.test.ts\"",
     "dev": "vite build --watch",
     "release": "node ./scripts/release.js",
     "release:manual": "node ./scripts/release.js --mode=manual",
@@ -32,6 +32,7 @@
     "@types/node": "^24.19.2",
     "@vitejs/plugin-vue": "^6.0.10",
     "@vue/typescript-plugin": "3.3.13",
+    "@xmldom/xmldom": "^0.9.12",
     "fast-glob": "^3.3.3",
     "glob": "^11.1.0",
     "rollup-plugin-livereload": "^2.0.5",

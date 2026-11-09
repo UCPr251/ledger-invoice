@@ -179,6 +179,9 @@ importers:
       '@vue/typescript-plugin':
         specifier: 3.3.13
         version: 3.3.13(typescript@7.0.2)
+      '@xmldom/xmldom':
+        specifier: ^0.9.12
+        version: 0.9.12
       fast-glob:
         specifier: ^3.3.3
         version: 3.3.3
@@ -617,6 +620,10 @@ packages:
 
   '@vue/typescript-plugin@3.3.13':
     resolution: {integrity: sha512-L/ht0WIIB5GOPYx0ooWoVQztsI/v1h7lW2/ND0YBuoBYHTteGPfRFzM5j0/uD1nf/rYezqWHhNDDmww2Co53KA==}
+
+  '@xmldom/xmldom@0.9.12':
+    resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
+    engines: {node: '>=14.6'}
 
   alien-signals@3.2.1:
     resolution: {integrity: sha512-I8FjmltrfnDFoZedi5CG8DghVYNhzb/Ijluz7tCSJH0xpd0484Kowhbb1XDYOxfJpU1p5wnM2X54dA+IfGyD1g==}
@@ -1537,6 +1544,8 @@ snapshots:
       vue-component-meta: 3.3.13(typescript@7.0.2)
     transitivePeerDependencies:
       - typescript
+
+  '@xmldom/xmldom@0.9.12': {}
 
   alien-signals@3.2.1: {}
 

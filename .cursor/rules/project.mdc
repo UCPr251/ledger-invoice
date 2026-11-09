@@ -28,9 +28,18 @@ alwaysApply: true
 - 默认不导出。类型、常量、函数只有已经有其他文件要 `import` 时才 `export`
 - 只在一处使用、就地就能看懂的几行逻辑留在调用处，少抽短函数。同一段短逻辑出现第三次才允许抽函数
 - `class` 体：最后一个成员与结束 `}` 之间必须空一行，DTO 除外
+- 测试放在仓库根目录 `test/`，不要放进 `src`，用相对路径带 `.ts` 后缀引用被测模块，这样 `node --test` 能直接加载
 
 ## 金额、存储与查询
 
 - 金额用整数分。解析、相加、展示都在 `src/domain/money.ts`，不用浮点把元换成分
 - 数据在 `data/storage/petal/ledger-invoice/` 拆文件：`settings.json`、`categories.json`、`icons.json`、`rules.json`、`bills/index.json`、`bills/YYYY-MM.json`、`invoices/<id>.json`。月份只通过索引读写，不扫描目录
 - 界面只能经 `searchBills` 与 `summarize` 查询。按时间段先取覆盖到的月份，再交给这两个纯函数
+
+## 匹配与图标
+
+- 抽出的全文只匹配一次，顺序固定：启用的全局规则按 `sort` 升序；然后非空的类别 `matchPattern`，深度大的先试，同一深度按先父后子的前序（同一父节点按 `sort` 再按名称）；然后类别名做大小写不敏感的包含匹配，顺序与上一步相同。都不中则类别留空。非法正则跳过，不抛错
+- 内置图标名固定且不可改删：`meal` `travel` `home` `daily` `income` `bill` `invoice` `other`。自定义名在内置与自定义之间唯一，与内置同名的保存被拒绝
+- 保存自定义 SVG 前用 `DOMParser` 遍历清洗，只留 `svg` `path` `circle` `rect` `line` `polyline` `polygon` `g` `title`，去掉脚本、`on*`、`href` / `xlink:href`、`foreignObject`，以及值里含 `url(`、`javascript:` 或 `expression(` 的 `style`。清洗后没有 `viewBox` 则拒绝写入
+- 类别 `icon` 可以是空字符串、一个字素（一个 emoji 算一个）或已有图标名。删除自定义图标不改类别字段，界面对找不到的名称显示缺省图标并标出缺失
+- 重命名自定义图标时，把类别里引用旧名的 `icon` 改成新名

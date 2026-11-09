@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import type { Bill, Category, InvoiceMeta } from "../domain/model.ts"
-import { MoneyError } from "../domain/money.ts"
-import { MemoryStorage } from "./memory.ts"
-import { LedgerRepository } from "./repository.ts"
+import type { Bill, Category, InvoiceMeta } from "../../src/domain/model.ts"
+import { MoneyError } from "../../src/domain/money.ts"
+import { MemoryStorage } from "../../src/storage/memory.ts"
+import { LedgerRepository } from "../../src/storage/repository.ts"
 
 const SAMPLE_IDS = ["meal", "breakfast", "lunch", "dinner", "travel", "daily", "home", "wage"]
 

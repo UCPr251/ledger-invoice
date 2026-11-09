@@ -4,8 +4,8 @@ import type {
   Bill,
   Category,
   InvoiceMeta,
-} from "./model.ts"
-import { searchBills, summarize } from "./query.ts"
+} from "../../src/domain/model.ts"
+import { searchBills, summarize } from "../../src/domain/query.ts"
 
 const categories: Category[] = [
   category("meal", "餐饮", null),
