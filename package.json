@@ -17,11 +17,11 @@
   "scripts": {
     "check": "tsc --noEmit",
     "dev": "vite build --watch",
-    "release": "node ./release.js",
-    "release:manual": "node ./release.js --mode=manual",
-    "release:patch": "node ./release.js --mode=patch",
-    "release:minor": "node ./release.js --mode=minor",
-    "release:major": "node ./release.js --mode=major",
+    "release": "node ./scripts/release.js",
+    "release:manual": "node ./scripts/release.js --mode=manual",
+    "release:patch": "node ./scripts/release.js --mode=patch",
+    "release:minor": "node ./scripts/release.js --mode=minor",
+    "release:major": "node ./scripts/release.js --mode=major",
     "build": "vite build"
   },
   "dependencies": {

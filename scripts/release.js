@@ -4,11 +4,14 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
 import process from 'node:process'
 import readline from 'node:readline'
+import { fileURLToPath } from 'node:url'
 
+const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(import.meta.url)
-const PluginInfo = require('./plugin.json')
+const PluginInfo = require(resolve(rootDir, 'plugin.json'))
 
 const {
   version: currentVersion = '0.0.0',
@@ -140,26 +143,29 @@ const main = async () => {
 
 
     console.log('🔄  \x1B[90mUpdating plugin.json...\x1B[0m')
-    const content = readFileSync('./plugin.json', 'utf8')
+    const pluginJsonPath = resolve(rootDir, 'plugin.json')
+    const content = readFileSync(pluginJsonPath, 'utf8')
     const updated = content.replace(
       /"version"\s*:\s*"[^"]+"/,
       `"version": "${newVersion}"`,
     )
-    writeFileSync('./plugin.json', updated, 'utf8')
+    writeFileSync(pluginJsonPath, updated, 'utf8')
     console.log('✅  plugin.json updated')
 
     console.log('🔄  \x1B[90mUpdating package.json...\x1B[0m')
-    const packageContent = readFileSync('./package.json', 'utf8')
+    const packageJsonPath = resolve(rootDir, 'package.json')
+    const packageContent = readFileSync(packageJsonPath, 'utf8')
     const packageUpdated = packageContent.replace(
       /"version"\s*:\s*"[^"]+"/,
       `"version": "${newVersion}"`,
     )
-    writeFileSync('./package.json', packageUpdated, 'utf8')
+    writeFileSync(packageJsonPath, packageUpdated, 'utf8')
     console.log('✅  package.json updated')
 
     console.log('🔄  \x1B[90m Ready to commit new version and create tag...\x1B[0m')
     exec(
       `git add ./plugin.json ./package.json && git commit -m "chore: update version to ${newVersion}" && git push && git tag v${newVersion}`,
+      { cwd: rootDir },
       (err, stdout) => {
         if (err) {
           console.error('\x1B[31m%s\x1B[0m', '❌  Error for adding and committing:', err)
@@ -167,7 +173,7 @@ const main = async () => {
         }
 
         console.log('🔄  \x1B[90mTag Created, pushing...\x1B[0m')
-        exec(`git push origin v${newVersion}`, (err) => {
+        exec(`git push origin v${newVersion}`, { cwd: rootDir }, (err) => {
           if (err) {
             console.error('\x1B[31m%s\x1B[0m', '❌  Error for pushing tag:', err)
             process.exit(1)
@@ -183,4 +189,3 @@ const main = async () => {
   }
 }
 main()
-
