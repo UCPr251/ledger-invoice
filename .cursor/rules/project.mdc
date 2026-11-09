@@ -1,0 +1,30 @@
+---
+description: 账票本（ledger-invoice）项目简介与开发约束
+alwaysApply: true
+---
+
+# 账票本（ledger-invoice）
+
+## 项目简介
+
+- 思源笔记（SiYuan）插件：记账并关联记录发票；包名 `ledger-invoice`，展示名「账票本」
+- 技术栈：TypeScript + Vue 3 + Vite；依赖 `siyuan` 插件 API；包管理器 pnpm；Node `>=24`
+- 入口：`src/index.ts` 继承 `Plugin`，`onload` / `onunload` 委托 `src/main.ts`
+- 构建：`pnpm dev` 监听并输出到工作区 `data/plugins/ledger-invoice`；`pnpm build` 产出 `package.zip`
+- 清单与集市元数据以 `plugin.json` 为准；`disabledInPublish: true`，当前不做发布服务数据公开
+- 状态：早期开发中，架构与约定仍会调整
+
+## 参考资料
+
+- 思源 App 源仓库：`../siyuan`
+- 优先查 `docs/`（如 `API.zh-CN.md`、`WORKSPACE.zh-CN.md`、`PLUGIN-PUBLISH.zh-CN.md`、`SY-FORMAT.zh-CN.md`）
+- 非必要不直接读思源源码；体量过大，仅在文档不足且必须核对行为时再定点查阅
+
+## 项目约束
+
+- 改了架构或约定，同步 `.cursor/rules/` 里对应规则
+- 对于重点方法/函数/代码块必须编写必要注释
+- 代码注释不写句尾句号
+- 默认不导出。类型、常量、函数只有已经有其他文件要 `import` 时才 `export`
+- 只在一处使用、就地就能看懂的几行逻辑留在调用处，少抽短函数。同一段短逻辑出现第三次才允许抽函数
+- `class` 体：最后一个成员与结束 `}` 之间必须空一行，DTO 除外
