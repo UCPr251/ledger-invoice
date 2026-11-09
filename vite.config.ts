@@ -1,4 +1,3 @@
-/* eslint-disable node/prefer-global/process */
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import vue from "@vitejs/plugin-vue"

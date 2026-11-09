@@ -1,4 +1,4 @@
-# SiYuan Plugin Template - Vite & Vue3
+# Ledger Invoice (SiYuan Plugin · Vite & Vue3)
 
 [简体中文](./README.zh-CN.md)
 

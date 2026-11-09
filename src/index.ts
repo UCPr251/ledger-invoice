@@ -18,7 +18,7 @@ const {
   version,
 } = PluginInfo
 
-export default class PluginSample extends Plugin {
+export default class LedgerInvoicePlugin extends Plugin {
   // Run as mobile
   public isMobile: boolean
   // Run in browser

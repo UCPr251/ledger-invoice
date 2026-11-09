@@ -1,4 +1,4 @@
-# 思源笔记插件示例 - Vite & Vue3
+# 账票本（思源插件 · Vite & Vue3）
 
 [English](./README.md)
 
