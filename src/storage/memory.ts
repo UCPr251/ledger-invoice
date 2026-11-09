@@ -1,0 +1,32 @@
+import type { StoragePort } from "./port.ts"
+
+/** 测试用端口，reads / writes / removes 按调用顺序记下路径 */
+export class MemoryStorage implements StoragePort {
+  readonly reads: string[] = []
+  readonly writes: string[] = []
+  readonly removes: string[] = []
+  private readonly files = new Map<string, unknown>()
+
+  async read(name: string): Promise<unknown> {
+    this.reads.push(name)
+    if (!this.files.has(name)) return ""
+    const value = this.files.get(name)
+    if (typeof value === "string") return value
+    return JSON.parse(JSON.stringify(value))
+  }
+
+  async write(name: string, data: unknown): Promise<void> {
+    this.writes.push(name)
+    if (typeof data === "string") {
+      this.files.set(name, data)
+      return
+    }
+    this.files.set(name, JSON.parse(JSON.stringify(data)))
+  }
+
+  async remove(name: string): Promise<void> {
+    this.removes.push(name)
+    this.files.delete(name)
+  }
+
+}

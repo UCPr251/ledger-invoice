@@ -1,0 +1,360 @@
+import type {
+  Bill,
+  Category,
+  CustomIcon,
+  InvoiceMeta,
+  ReadIssue,
+  Rule,
+  Settings,
+} from "../domain/model.ts"
+import { assertFen } from "../domain/money.ts"
+import {
+  normalizeBills,
+  normalizeCategories,
+  normalizeIcons,
+  normalizeInvoice,
+  normalizeMonths,
+  normalizeRules,
+  normalizeSettings,
+} from "../domain/normalize.ts"
+import {
+  searchBills as filterBills,
+  summarize as summarizeBills,
+  type BillQuery,
+  type BillSummary,
+} from "../domain/query.ts"
+import type { StoragePort } from "./port.ts"
+import { sampleCategories, sampleTravelRule } from "./sample.ts"
+
+const SETTINGS_FILE = "settings.json"
+const CATEGORIES_FILE = "categories.json"
+const ICONS_FILE = "icons.json"
+const RULES_FILE = "rules.json"
+const BILL_INDEX_FILE = "bills/index.json"
+
+interface Stored<T> {
+  value: T
+  issues: ReadIssue[]
+}
+
+interface DocumentRead {
+  value: unknown
+  issues: ReadIssue[]
+  broken: boolean
+}
+
+/** 账票本仓库，只依赖存储端口，按月份文件保存账单 */
+export class LedgerRepository {
+  private readonly port: StoragePort
+
+  constructor(port: StoragePort) {
+    this.port = port
+  }
+
+  async loadSettings(): Promise<Stored<Settings>> {
+    const parsed = await this.readDocument(SETTINGS_FILE)
+    if (parsed.broken) return { value: { budgetFen: null }, issues: parsed.issues }
+    const normalized = normalizeSettings(parsed.value, SETTINGS_FILE)
+    return { value: normalized.value, issues: [...parsed.issues, ...normalized.issues] }
+  }
+
+  async saveSettings(settings: Settings): Promise<void> {
+    if (settings.budgetFen !== null) assertFen(settings.budgetFen)
+    await this.port.write(SETTINGS_FILE, { version: 1, budgetFen: settings.budgetFen })
+  }
+
+  /**
+   * 类别文件缺失或数组为空时写入示例树，并补一条示例全局规则
+   * 已有类别不覆盖；规则文件无法解析时不改规则；已有同 id 规则时不重复添加
+   */
+  async loadCategories(): Promise<Stored<Category[]>> {
+    const parsed = await this.readDocument(CATEGORIES_FILE)
+    if (parsed.broken) return { value: [], issues: parsed.issues }
+    const normalized = normalizeCategories(parsed.value, CATEGORIES_FILE)
+    if (normalized.broken) return { value: [], issues: [...parsed.issues, ...normalized.issues] }
+    if (!normalized.vacant) return { value: normalized.value, issues: [...parsed.issues, ...normalized.issues] }
+    await this.ensureSampleRule()
+    const categories = sampleCategories()
+    await this.port.write(CATEGORIES_FILE, { version: 1, categories })
+    return { value: categories, issues: [...parsed.issues, ...normalized.issues] }
+  }
+
+  async saveCategories(categories: readonly Category[]): Promise<void> {
+    await this.port.write(CATEGORIES_FILE, { version: 1, categories })
+  }
+
+  async loadIcons(): Promise<Stored<CustomIcon[]>> {
+    const parsed = await this.readDocument(ICONS_FILE)
+    if (parsed.broken) return { value: [], issues: parsed.issues }
+    const normalized = normalizeIcons(parsed.value, ICONS_FILE)
+    if (normalized.broken) return { value: [], issues: [...parsed.issues, ...normalized.issues] }
+    return { value: normalized.value, issues: [...parsed.issues, ...normalized.issues] }
+  }
+
+  async saveIcons(icons: readonly CustomIcon[]): Promise<void> {
+    await this.port.write(ICONS_FILE, { version: 1, icons })
+  }
+
+  async loadRules(): Promise<Stored<Rule[]>> {
+    const parsed = await this.readDocument(RULES_FILE)
+    if (parsed.broken) return { value: [], issues: parsed.issues }
+    const normalized = normalizeRules(parsed.value, RULES_FILE)
+    if (normalized.broken) return { value: [], issues: [...parsed.issues, ...normalized.issues] }
+    return { value: normalized.value, issues: [...parsed.issues, ...normalized.issues] }
+  }
+
+  async saveRules(rules: readonly Rule[]): Promise<void> {
+    await this.port.write(RULES_FILE, { version: 1, rules })
+  }
+
+  /**
+   * 只读索引里落在区间内的月份文件
+   * 没有 from / to 时才读全部已知月份，不扫描目录
+   */
+  async loadBills(range?: { from?: string, to?: string }): Promise<Stored<Bill[]>> {
+    const index = await this.readIndex()
+    if (index.broken) return { value: [], issues: index.issues }
+    const bills: Bill[] = []
+    const issues = [...index.issues]
+    // 闭区间覆盖到的月份，没有 from / to 时保留全部已知月份
+    const from = range?.from ? range.from.slice(0, 7) : ""
+    const to = range?.to ? range.to.slice(0, 7) : ""
+    const covered = index.months.filter((month) => {
+      if (from && month < from) return false
+      if (to && month > to) return false
+      return true
+    })
+    for (const month of covered) {
+      const file = monthFile(month)
+      const parsed = await this.readDocument(file)
+      issues.push(...parsed.issues)
+      if (parsed.broken) continue
+      const normalized = normalizeBills(parsed.value, file)
+      issues.push(...normalized.issues)
+      if (normalized.broken) continue
+      bills.push(...normalized.value)
+    }
+    return { value: bills, issues }
+  }
+
+  /**
+   * 先把账单写入目标月；目标月不在索引里时立刻写入索引，失败则不再改旧月
+   * 同一 id 出现在其他月份时再从旧月删掉或改写；旧月因此变空才删除该月文件
+   * 有空月份要从索引去掉时，最后再写一次索引
+   */
+  async saveBill(bill: Bill): Promise<void> {
+    assertFen(bill.amountFen)
+    const month = billMonth(bill.date)
+    const index = await this.readIndex()
+    if (index.broken) throw new Error("无法读取账单月份索引，已取消保存")
+    const months = index.months
+    const relocated: { month: string, bills: Bill[] }[] = []
+    for (const other of months) {
+      if (other === month) continue
+      const found = await this.requireBills(monthFile(other), "已取消保存")
+      if (!found.some((item) => item.id === bill.id)) continue
+      relocated.push({ month: other, bills: found.filter((item) => item.id !== bill.id) })
+    }
+    const current = await this.requireBills(monthFile(month), "已取消保存")
+    const next = current.slice()
+    const at = next.findIndex((item) => item.id === bill.id)
+    if (at >= 0) next[at] = bill
+    else next.push(bill)
+    await this.port.write(monthFile(month), { version: 1, bills: next })
+    if (!months.includes(month)) {
+      await this.port.write(BILL_INDEX_FILE, { version: 1, months: [...months, month].sort() })
+    }
+    const emptied: string[] = []
+    for (const item of relocated) {
+      if (item.bills.length === 0) {
+        await this.port.remove(monthFile(item.month))
+        emptied.push(item.month)
+      } else {
+        await this.port.write(monthFile(item.month), { version: 1, bills: item.bills })
+      }
+    }
+    if (emptied.length > 0) {
+      const kept = new Set(months)
+      kept.add(month)
+      for (const item of emptied) kept.delete(item)
+      await this.port.write(BILL_INDEX_FILE, { version: 1, months: [...kept].sort() })
+    }
+  }
+
+  /** 只改日期所在月，该月删空后才从月份索引里去掉 */
+  async deleteBill(id: string, date: string): Promise<void> {
+    const month = billMonth(date)
+    const file = monthFile(month)
+    const index = await this.readIndex()
+    if (index.broken) throw new Error("无法读取账单月份索引，已取消删除")
+    const months = index.months
+    const bills = await this.requireBills(file, "已取消删除")
+    const next = bills.filter((item) => item.id !== id)
+    if (next.length === bills.length) return
+    if (next.length > 0) {
+      await this.port.write(file, { version: 1, bills: next })
+      return
+    }
+    await this.port.remove(file)
+    const remaining = months.filter((item) => item !== month)
+    if (remaining.length !== months.length) {
+      await this.port.write(BILL_INDEX_FILE, { version: 1, months: remaining })
+    }
+  }
+
+  async loadInvoice(id: string): Promise<Stored<InvoiceMeta | null>> {
+    const file = invoiceFile(id)
+    if (!file) return { value: null, issues: [{ file: `invoices/${id}.json`, reason: "发票 id 不能作为文件名" }] }
+    const parsed = await this.readDocument(file)
+    if (parsed.broken) return { value: null, issues: parsed.issues }
+    if (parsed.value === undefined) return { value: null, issues: [] }
+    return normalizeInvoice(parsed.value, file)
+  }
+
+  async saveInvoice(invoice: InvoiceMeta): Promise<void> {
+    const file = invoiceFile(invoice.id)
+    if (!file) throw new Error("发票 id 不能作为文件名")
+    await this.port.write(file, {
+      version: 1,
+      id: invoice.id,
+      fileName: invoice.fileName,
+      mime: invoice.mime,
+      contentHash: invoice.contentHash,
+      invoiceNumber: invoice.invoiceNumber,
+      text: invoice.text,
+    })
+  }
+
+  async searchBills(query: BillQuery): Promise<Stored<Bill[]>> {
+    const loaded = await this.prepare(query)
+    return {
+      value: filterBills(loaded.bills, loaded.categories, loaded.invoices, query),
+      issues: loaded.issues,
+    }
+  }
+
+  async summarize(query: BillQuery): Promise<Stored<BillSummary>> {
+    const loaded = await this.prepare(query)
+    return {
+      value: summarizeBills(loaded.bills, loaded.categories, loaded.invoices, query),
+      issues: loaded.issues,
+    }
+  }
+
+  /**
+   * 先按区间取月份，再只读取这些账单引用的发票，然后交给纯函数
+   * 没有关键字时不读发票文件
+   */
+  private async prepare(query: BillQuery): Promise<{
+    bills: Bill[]
+    categories: Category[]
+    invoices: InvoiceMeta[]
+    issues: ReadIssue[]
+  }> {
+    const bills = await this.loadBills(query)
+    const categories = await this.loadCategories()
+    const invoices = await this.invoicesFor(bills.value, query.text)
+    return {
+      bills: bills.value,
+      categories: categories.value,
+      invoices: invoices.value,
+      issues: [...bills.issues, ...categories.issues, ...invoices.issues],
+    }
+  }
+
+  private async invoicesFor(bills: readonly Bill[], text: string | undefined): Promise<Stored<InvoiceMeta[]>> {
+    if (!text?.trim()) return { value: [], issues: [] }
+    const ids: string[] = []
+    const seen = new Set<string>()
+    for (const bill of bills) {
+      for (const id of bill.invoiceIds) {
+        if (!id || seen.has(id)) continue
+        seen.add(id)
+        ids.push(id)
+      }
+    }
+    const value: InvoiceMeta[] = []
+    const issues: ReadIssue[] = []
+    for (const id of ids) {
+      const loaded = await this.loadInvoice(id)
+      issues.push(...loaded.issues)
+      if (loaded.value) value.push(loaded.value)
+    }
+    return { value, issues }
+  }
+
+  private async ensureSampleRule(): Promise<void> {
+    const parsed = await this.readDocument(RULES_FILE)
+    if (parsed.broken) return
+    const normalized = normalizeRules(parsed.value, RULES_FILE)
+    if (normalized.broken) return
+    const sample = sampleTravelRule()
+    if (normalized.value.some((rule) => rule.id === sample.id)) return
+    await this.port.write(RULES_FILE, { version: 1, rules: [...normalized.value, sample] })
+  }
+
+  private async readIndex(): Promise<{ months: string[], issues: ReadIssue[], broken: boolean }> {
+    const parsed = await this.readDocument(BILL_INDEX_FILE)
+    if (parsed.broken) return { months: [], issues: parsed.issues, broken: true }
+    const normalized = normalizeMonths(parsed.value, BILL_INDEX_FILE)
+    return {
+      months: normalized.value,
+      issues: [...parsed.issues, ...normalized.issues],
+      broken: normalized.broken,
+    }
+  }
+
+  private async requireBills(file: string, action: string): Promise<Bill[]> {
+    const parsed = await this.readDocument(file)
+    if (parsed.broken) throw new Error(`无法读取 ${file}，${action}`)
+    const normalized = normalizeBills(parsed.value, file)
+    if (normalized.broken) throw new Error(`无法读取 ${file}，${action}`)
+    return normalized.value
+  }
+
+  /** 同时接受对象和 JSON 字符串，文件不存在不是错误 */
+  private async readDocument(name: string): Promise<DocumentRead> {
+    let raw: unknown
+    try {
+      raw = await this.port.read(name)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      return { value: undefined, issues: [{ file: name, reason }], broken: true }
+    }
+    if (raw == null || raw === "") return { value: undefined, issues: [], broken: false }
+    if (typeof raw === "string") {
+      const text = raw.trim()
+      if (!text) return { value: undefined, issues: [], broken: false }
+      try {
+        return { value: JSON.parse(text), issues: [], broken: false }
+      } catch {
+        return { value: undefined, issues: [{ file: name, reason: "JSON 无法解析" }], broken: true }
+      }
+    }
+    return { value: raw, issues: [], broken: false }
+  }
+
+}
+
+/** 用 UTC 核对真实日历，避免把 2 月 31 日写成月份文件 */
+function billMonth(date: string): string {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.exec(date)
+  if (!match) throw new Error("账单日期必须是 YYYY-MM-DD")
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const utc = new Date(Date.UTC(year, month - 1, day))
+  if (utc.getUTCFullYear() !== year || utc.getUTCMonth() !== month - 1 || utc.getUTCDate() !== day) {
+    throw new Error("账单日期必须是 YYYY-MM-DD")
+  }
+  return `${match[1]}-${match[2]}`
+}
+
+function monthFile(month: string): string {
+  return `bills/${month}.json`
+}
+
+function invoiceFile(id: string): string | null {
+  if (!id || id === "." || id === ".." || id.includes("/") || id.includes("\\")) return null
+  return `invoices/${id}.json`
+}

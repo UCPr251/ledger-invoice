@@ -28,3 +28,9 @@ alwaysApply: true
 - 默认不导出。类型、常量、函数只有已经有其他文件要 `import` 时才 `export`
 - 只在一处使用、就地就能看懂的几行逻辑留在调用处，少抽短函数。同一段短逻辑出现第三次才允许抽函数
 - `class` 体：最后一个成员与结束 `}` 之间必须空一行，DTO 除外
+
+## 金额、存储与查询
+
+- 金额用整数分。解析、相加、展示都在 `src/domain/money.ts`，不用浮点把元换成分
+- 数据在 `data/storage/petal/ledger-invoice/` 拆文件：`settings.json`、`categories.json`、`icons.json`、`rules.json`、`bills/index.json`、`bills/YYYY-MM.json`、`invoices/<id>.json`。月份只通过索引读写，不扫描目录
+- 界面只能经 `searchBills` 与 `summarize` 查询。按时间段先取覆盖到的月份，再交给这两个纯函数

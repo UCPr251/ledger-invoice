@@ -16,6 +16,7 @@
   "packageManager": "pnpm@12.14.0",
   "scripts": {
     "check": "tsc --noEmit",
+    "test": "node --test \"src/domain/**/*.test.ts\" \"src/storage/**/*.test.ts\"",
     "dev": "vite build --watch",
     "release": "node ./scripts/release.js",
     "release:manual": "node ./scripts/release.js --mode=manual",

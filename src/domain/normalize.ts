@@ -1,0 +1,213 @@
+// 读入时补默认值；账单 type 非法或金额不是非负整数分时丢掉该条并记下原因，不让整份文件失败
+
+import type {
+  Bill,
+  Category,
+  CategorySource,
+  CustomIcon,
+  InvoiceMeta,
+  ReadIssue,
+  Rule,
+  Settings,
+} from "./model.ts"
+
+interface ListRead<T> {
+  value: T[]
+  issues: ReadIssue[]
+  vacant: boolean
+  broken: boolean
+}
+
+export function normalizeSettings(raw: unknown, file: string): { value: Settings, issues: ReadIssue[] } {
+  if (raw == null) return { value: { budgetFen: null }, issues: [] }
+  if (!isRecord(raw)) {
+    return { value: { budgetFen: null }, issues: [{ file, reason: "设置不是对象" }] }
+  }
+  if (!("budgetFen" in raw) || raw.budgetFen == null) {
+    return { value: { budgetFen: null }, issues: [] }
+  }
+  const amount = raw.budgetFen
+  if (typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0) {
+    return { value: { budgetFen: amount }, issues: [] }
+  }
+  return { value: { budgetFen: null }, issues: [{ file, reason: "预算不是非负整数分" }] }
+}
+
+export function normalizeCategories(raw: unknown, file: string): ListRead<Category> {
+  return mapList(raw, "categories", file, categoryFrom)
+}
+
+export function normalizeIcons(raw: unknown, file: string): ListRead<CustomIcon> {
+  return mapList(raw, "icons", file, iconFrom)
+}
+
+export function normalizeRules(raw: unknown, file: string): ListRead<Rule> {
+  return mapList(raw, "rules", file, ruleFrom)
+}
+
+export function normalizeBills(raw: unknown, file: string): ListRead<Bill> {
+  return mapList(raw, "bills", file, billFrom)
+}
+
+export function normalizeMonths(raw: unknown, file: string): { value: string[], issues: ReadIssue[], broken: boolean } {
+  const list = listDocument(raw, "months", file)
+  if (list.broken) return { value: [], issues: list.issues, broken: true }
+  const seen = new Set<string>()
+  const value: string[] = []
+  for (const item of list.items) {
+    if (typeof item !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(item)) {
+      list.issues.push({ file, reason: `月份非法: ${String(item)}` })
+      continue
+    }
+    if (seen.has(item)) continue
+    seen.add(item)
+    value.push(item)
+  }
+  value.sort()
+  return { value, issues: list.issues, broken: false }
+}
+
+/** 发票元数据，这一段不读取、不保存原始文件字节 */
+export function normalizeInvoice(raw: unknown, file: string): { value: InvoiceMeta | null, issues: ReadIssue[] } {
+  if (raw == null) return { value: null, issues: [] }
+  if (!isRecord(raw)) {
+    return { value: null, issues: [{ file, reason: "发票元数据不是对象" }] }
+  }
+  return {
+    value: {
+      id: text(raw, "id"),
+      fileName: text(raw, "fileName"),
+      mime: text(raw, "mime"),
+      contentHash: text(raw, "contentHash"),
+      invoiceNumber: text(raw, "invoiceNumber"),
+      text: text(raw, "text"),
+    },
+    issues: [],
+  }
+}
+
+function mapList<T>(
+  raw: unknown,
+  key: string,
+  file: string,
+  mapItem: (item: unknown, file: string, issues: ReadIssue[]) => T | null,
+): ListRead<T> {
+  const list = listDocument(raw, key, file)
+  if (list.broken) return { value: [], issues: list.issues, vacant: false, broken: true }
+  const value: T[] = []
+  for (const item of list.items) {
+    const mapped = mapItem(item, file, list.issues)
+    if (mapped) value.push(mapped)
+  }
+  return { value, issues: list.issues, vacant: list.vacant, broken: false }
+}
+
+function listDocument(raw: unknown, key: string, file: string): {
+  items: unknown[]
+  issues: ReadIssue[]
+  vacant: boolean
+  broken: boolean
+} {
+  if (raw == null) return { items: [], issues: [], vacant: true, broken: false }
+  if (!isRecord(raw)) {
+    return { items: [], issues: [{ file, reason: "文件不是对象" }], vacant: false, broken: true }
+  }
+  if (!(key in raw) || raw[key] == null) {
+    return { items: [], issues: [], vacant: true, broken: false }
+  }
+  if (!Array.isArray(raw[key])) {
+    return { items: [], issues: [{ file, reason: `${key} 不是数组` }], vacant: false, broken: true }
+  }
+  return { items: raw[key], issues: [], vacant: raw[key].length === 0, broken: false }
+}
+
+function categoryFrom(raw: unknown, file: string, issues: ReadIssue[]): Category | null {
+  if (!isRecord(raw)) {
+    issues.push({ file, reason: "类别不是对象" })
+    return null
+  }
+  const parentId = typeof raw.parentId === "string" && raw.parentId !== "" ? raw.parentId : null
+  return {
+    id: text(raw, "id"),
+    parentId,
+    name: text(raw, "name"),
+    icon: text(raw, "icon"),
+    matchPattern: text(raw, "matchPattern"),
+    sort: typeof raw.sort === "number" && Number.isSafeInteger(raw.sort) ? raw.sort : 0,
+  }
+}
+
+/**
+ * type 不是 income / expense，或 amountFen 存在但不是非负整数分时丢掉该条
+ * 缺 amountFen 记 0，缺 categorySource 记 manual，缺 invoiceIds 记空数组
+ */
+function billFrom(raw: unknown, file: string, issues: ReadIssue[]): Bill | null {
+  if (!isRecord(raw)) {
+    issues.push({ file, reason: "账单不是对象" })
+    return null
+  }
+  if (raw.type !== "income" && raw.type !== "expense") {
+    issues.push({ file, reason: `账单类型非法: ${String(raw.type)}` })
+    return null
+  }
+  let amountFen = 0
+  if ("amountFen" in raw && raw.amountFen != null) {
+    const amount = raw.amountFen
+    if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 0) {
+      issues.push({ file, reason: `账单金额非法: ${text(raw, "id")}` })
+      return null
+    }
+    amountFen = amount
+  }
+  const invoiceIds: string[] = []
+  if (Array.isArray(raw.invoiceIds)) {
+    for (const item of raw.invoiceIds) {
+      if (typeof item === "string") invoiceIds.push(item)
+    }
+  }
+  const categorySource: CategorySource = raw.categorySource === "auto" ? "auto" : "manual"
+  return {
+    id: text(raw, "id"),
+    type: raw.type,
+    date: text(raw, "date"),
+    amountFen,
+    categoryId: text(raw, "categoryId"),
+    remark: text(raw, "remark"),
+    invoiceIds,
+    categorySource,
+  }
+}
+
+function ruleFrom(raw: unknown, file: string, issues: ReadIssue[]): Rule | null {
+  if (!isRecord(raw)) {
+    issues.push({ file, reason: "规则不是对象" })
+    return null
+  }
+  return {
+    id: text(raw, "id"),
+    pattern: text(raw, "pattern"),
+    categoryId: text(raw, "categoryId"),
+    enabled: raw.enabled !== false,
+    sort: typeof raw.sort === "number" && Number.isSafeInteger(raw.sort) ? raw.sort : 0,
+  }
+}
+
+function iconFrom(raw: unknown, file: string, issues: ReadIssue[]): CustomIcon | null {
+  if (!isRecord(raw)) {
+    issues.push({ file, reason: "图标不是对象" })
+    return null
+  }
+  return {
+    name: text(raw, "name"),
+    svg: text(raw, "svg"),
+  }
+}
+
+function text(record: Record<string, unknown>, key: string): string {
+  const value = record[key]
+  return typeof value === "string" ? value : ""
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
