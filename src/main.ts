@@ -1,6 +1,6 @@
 import {
   Plugin,
-} from "siyuan";
+} from "siyuan"
 import { createApp, type App } from 'vue'
 import AppVue from './App.vue'
 
@@ -13,14 +13,14 @@ export function usePlugin(pluginProps?: Plugin): Plugin {
   if (!plugin && !pluginProps) {
     console.error('need bind plugin')
   }
-  return plugin as Plugin;
+  return plugin as Plugin
 }
 
 
 let app: App | null = null
 export function init(boundPlugin: Plugin) {
   // bind plugin hook
-  usePlugin(boundPlugin);
+  usePlugin(boundPlugin)
 
   const div = document.createElement('div')
   div.classList.toggle('ledger-invoice-app')
