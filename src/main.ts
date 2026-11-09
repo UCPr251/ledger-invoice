@@ -1,10 +1,10 @@
 import {
   Plugin,
 } from "siyuan";
-import { createApp } from 'vue'
-import App from './App.vue'
+import { createApp, type App } from 'vue'
+import AppVue from './App.vue'
 
-let plugin = null
+let plugin: Plugin | null = null
 export function usePlugin(pluginProps?: Plugin): Plugin {
   console.log('usePlugin', pluginProps, plugin)
   if (pluginProps) {
@@ -13,25 +13,29 @@ export function usePlugin(pluginProps?: Plugin): Plugin {
   if (!plugin && !pluginProps) {
     console.error('need bind plugin')
   }
-  return plugin;
+  return plugin as Plugin;
 }
 
 
-let app = null
-export function init(plugin: Plugin) {
+let app: App | null = null
+export function init(boundPlugin: Plugin) {
   // bind plugin hook
-  usePlugin(plugin);
+  usePlugin(boundPlugin);
 
   const div = document.createElement('div')
   div.classList.toggle('ledger-invoice-app')
-  div.id = this.name
-  app = createApp(App)
+  div.id = boundPlugin.name
+  app = createApp(AppVue)
   app.mount(div)
   document.body.appendChild(div)
 }
 
 export function destroy() {
-  app.unmount()
-  const div = document.getElementById(this.name)
-  document.body.removeChild(div)
+  app?.unmount()
+  if (!plugin) return
+  const div = document.getElementById(plugin.name)
+  if (div) {
+    document.body.removeChild(div)
+  }
+  app = null
 }

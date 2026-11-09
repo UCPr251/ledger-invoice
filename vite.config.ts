@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import vue from "@vitejs/plugin-vue"
 import fg from "fast-glob"
 import minimist from "minimist"
@@ -7,22 +8,26 @@ import livereload from "rollup-plugin-livereload"
 import {
   defineConfig,
   loadEnv,
+  type UserConfig,
 } from "vite"
 import { viteStaticCopy } from "vite-plugin-static-copy"
 import zipPack from "vite-plugin-zip-pack"
+import pluginInfo from "./plugin.json" with { type: "json" }
 
-const pluginInfo = require("./plugin.json")
-const packageImageTargets = [
-  ["icon", "icon.png"],
-  ["preview", "preview.png"],
-].flatMap(([field, legacyName]) => {
+const rootDir = fileURLToPath(new URL(".", import.meta.url))
+const packageImageTargets = (
+  [
+    ["icon", "icon.png"],
+    ["preview", "preview.png"],
+  ] as const
+).flatMap(([field, legacyName]) => {
   const fileName = pluginInfo[field] || (existsSync(legacyName) ? legacyName : "")
   return fileName ? [{ src: `./${fileName}`, dest: "./" }] : []
 })
 
 export default defineConfig(({
   mode,
-}) => {
+}): UserConfig => {
 
   console.log('mode=>', mode)
   const env = loadEnv(mode, process.cwd())
@@ -53,7 +58,7 @@ export default defineConfig(({
   return {
     resolve: {
       alias: {
-        "@": resolve(__dirname, "src"),
+        "@": resolve(rootDir, "src"),
       },
     },
 
@@ -107,7 +112,7 @@ export default defineConfig(({
 
       lib: {
         // Could also be a dictionary or array of multiple entry points
-        entry: resolve(__dirname, "src/index.ts"),
+        entry: resolve(rootDir, "src/index.ts"),
         // the proper extensions will be added
         fileName: "index",
         formats: ["cjs"],
@@ -116,29 +121,30 @@ export default defineConfig(({
         plugins: [
           ...(isWatch
             ? [
-                livereload(devDistDir),
-                {
-                  // 监听静态资源文件
-                  name: "watch-external",
-                  async buildStart() {
-                    const files = await fg([
-                      "src/i18n/*.json",
-                      "./README*.md",
-                      "./plugin.json",
-                    ])
-                    for (const file of files) {
-                      this.addWatchFile(file)
-                    }
-                  },
+              livereload(devDistDir),
+              {
+                // 监听静态资源文件
+                name: "watch-external",
+                async buildStart() {
+                  const files = await fg([
+                    "src/i18n/*.json",
+                    "./README*.md",
+                    "./plugin.json",
+                  ])
+                  const ctx = this as unknown as { addWatchFile: (id: string) => void }
+                  for (const file of files) {
+                    ctx.addWatchFile(file)
+                  }
                 },
-              ]
+              },
+            ]
             : [
-                zipPack({
-                  inDir: "./dist",
-                  outDir: "./",
-                  outFileName: "package.zip",
-                }),
-              ]),
+              zipPack({
+                inDir: "./dist",
+                outDir: "./",
+                outFileName: "package.zip",
+              }),
+            ]),
         ],
 
         // make sure to externalize deps that shouldn't be bundled
@@ -148,10 +154,10 @@ export default defineConfig(({
         output: {
           entryFileNames: "[name].js",
           assetFileNames: (assetInfo) => {
-            if (assetInfo.name === "style.css") {
+            if (assetInfo.names.includes("style.css") || assetInfo.name === "style.css") {
               return "index.css"
             }
-            return assetInfo.name
+            return assetInfo.names[0] || assetInfo.name || "asset-[name][extname]"
           },
         },
       },

@@ -1,55 +1,47 @@
 {
   "compilerOptions": {
-    "target": "ESNext",
-    "jsx": "preserve",
+    "target": "ES2025",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
     "lib": [
-      "ES2020",
+      "ES2025",
       "DOM",
       "DOM.Iterable"
     ],
-    "useDefineForClassFields": true,
-    "baseUrl": ".",
-    "module": "ESNext",
-    /* Bundler mode */
-    "moduleResolution": "Node",
-    "paths": {
-      "@/*": ["./src/*"],
-      "@/libs/*": ["./src/libs/*"]
-    },
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "allowImportingTsExtensions": true,
+    "jsx": "preserve",
+    "allowJs": false,
+    "esModuleInterop": true,
     "resolveJsonModule": true,
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ]
+    },
     "types": [
       "node",
       "vite/client"
     ],
-    "allowImportingTsExtensions": true,
-    "allowJs": true,
-    "checkJs": true,
-    /* Linting */
-    "strict": false,
-    "noFallthroughCasesInSwitch": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "importHelpers": true,
-    "noEmit": true,
-    "allowSyntheticDefaultImports": true,
-    "esModuleInterop": true,
-    "isolatedModules": true,
-    "skipLibCheck": true
+    "plugins": [
+      {
+        "name": "@vue/typescript-plugin"
+      }
+    ]
   },
-  "references": [
-    {
-      "path": "./tsconfig.node.json"
-    }
-  ],
   "include": [
-    "tools/**/*.ts",
+    "env.d.ts",
+    "vite.config.ts",
     "src/**/*.ts",
     "src/**/*.d.ts",
     "src/**/*.vue"
   ],
   "exclude": [
     "node_modules",
-    "src/abandon"
-  ],
-  "root": "."
+    "dist",
+    "dev"
+  ]
 }

@@ -1,8 +1,8 @@
 import {
   Plugin,
   getFrontend,
-} from "siyuan";
-import "@/index.scss";
+} from "siyuan"
+import "@/index.scss"
 import PluginInfoString from '@/../plugin.json'
 import { destroy, init } from '@/main'
 
@@ -20,20 +20,20 @@ const {
 
 export default class LedgerInvoicePlugin extends Plugin {
   // Run as mobile
-  public isMobile: boolean
+  public isMobile = false
   // Run in browser
-  public isBrowser: boolean
+  public isBrowser = false
   // Run as local
-  public isLocal: boolean
+  public isLocal = false
   // Run in Electron
-  public isElectron: boolean
+  public isElectron = false
   // Run in window
-  public isInWindow: boolean
-  public platform: SyFrontendTypes
+  public isInWindow = false
+  public platform: SyFrontendTypes = "desktop"
   public readonly version = version
 
   async onload() {
-    const frontEnd = getFrontend();
+    const frontEnd = getFrontend()
     this.platform = frontEnd as SyFrontendTypes
     this.isMobile = frontEnd === "mobile" || frontEnd === "browser-mobile"
     this.isBrowser = frontEnd.includes('browser')
@@ -43,10 +43,11 @@ export default class LedgerInvoicePlugin extends Plugin {
     this.isInWindow = location.href.includes('window.html')
 
     try {
-      require("@electron/remote")
-        .require("@electron/remote/main")
+      const req = (globalThis as { require?: (id: string) => unknown }).require
+      if (!req) throw new Error("no require")
+      req("@electron/remote")
       this.isElectron = true
-    } catch (err) {
+    } catch {
       this.isElectron = false
     }
 
