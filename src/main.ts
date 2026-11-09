@@ -1,41 +1,26 @@
-import {
-  Plugin,
-} from "siyuan"
-import { createApp, type App } from 'vue'
-import AppVue from './App.vue'
+import { type Plugin } from "siyuan"
 
 let plugin: Plugin | null = null
-export function usePlugin(pluginProps?: Plugin): Plugin {
-  console.log('usePlugin', pluginProps, plugin)
-  if (pluginProps) {
-    plugin = pluginProps
-  }
-  if (!plugin && !pluginProps) {
-    console.error('need bind plugin')
-  }
-  return plugin as Plugin
+
+export function bindPlugin(instance: Plugin) {
+  plugin = instance
 }
 
+export function unbindPlugin() {
+  plugin = null
+}
 
-let app: App | null = null
+export function getPlugin(): Plugin {
+  if (!plugin) {
+    throw new Error("ledger-invoice: plugin is not initialized")
+  }
+  return plugin
+}
+
 export function init(boundPlugin: Plugin) {
-  // bind plugin hook
-  usePlugin(boundPlugin)
-
-  const div = document.createElement('div')
-  div.classList.toggle('ledger-invoice-app')
-  div.id = boundPlugin.name
-  app = createApp(AppVue)
-  app.mount(div)
-  document.body.appendChild(div)
+  bindPlugin(boundPlugin)
 }
 
 export function destroy() {
-  app?.unmount()
-  if (!plugin) return
-  const div = document.getElementById(plugin.name)
-  if (div) {
-    document.body.removeChild(div)
-  }
-  app = null
+  unbindPlugin()
 }
