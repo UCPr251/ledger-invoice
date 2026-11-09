@@ -1,0 +1,26 @@
+/** 本地日历的今天，格式 YYYY-MM-DD */
+export function localToday(): string {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, "0")
+  const day = String(now.getDate()).padStart(2, "0")
+  return `${year}-${month}-${day}`
+}
+
+/** 本地日历的当前月，格式 YYYY-MM */
+export function currentMonthKey(): string {
+  const now = new Date()
+  const month = String(now.getMonth() + 1).padStart(2, "0")
+  return `${now.getFullYear()}-${month}`
+}
+
+/** 自然月闭区间的起止日期 */
+export function monthRange(monthKey: string): { from: string, to: string } {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(monthKey)
+  if (!match) throw new Error("月份必须是 YYYY-MM")
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const last = new Date(year, month, 0).getDate()
+  const day = String(last).padStart(2, "0")
+  return { from: `${match[1]}-${match[2]}-01`, to: `${match[1]}-${match[2]}-${day}` }
+}

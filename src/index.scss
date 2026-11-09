@@ -305,3 +305,310 @@
   outline: 2px solid var(--b3-theme-primary);
   outline-offset: 1px;
 }
+
+.month-board,
+.bill-board {
+  flex: 1;
+  min-height: 0;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.stat-grid dt,
+.stat-lines dt {
+  margin: 0;
+  font-size: 12px;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.75;
+}
+
+.stat-grid dd,
+.stat-lines dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+}
+
+.stat-grid .is-over,
+.stat-lines .is-over,
+.is-over dd,
+.is-over dt {
+  color: var(--b3-theme-error);
+}
+
+.budget-cta,
+.desktop-cta {
+  margin: 8px 0 12px;
+}
+
+.budget-form {
+  margin: 8px 0 12px;
+  padding: 8px;
+  border: 1px solid var(--b3-border-color);
+  border-radius: var(--b3-border-radius);
+  background-color: var(--b3-theme-surface);
+}
+
+.chart-card {
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid var(--b3-border-color);
+  border-radius: var(--b3-border-radius);
+  background-color: var(--b3-theme-surface);
+}
+
+.chart-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.chart-card__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.chart-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+
+.budget-bar__track {
+  height: 10px;
+  border-radius: var(--b3-border-radius);
+  background-color: var(--b3-border-color);
+  overflow: hidden;
+}
+
+.budget-bar__fill {
+  height: 100%;
+  background-color: var(--b3-theme-primary);
+  transition: width 0.2s ease;
+}
+
+.budget-bar__fill.is-over {
+  background-color: var(--b3-theme-error);
+}
+
+.stat-lines {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+
+.pie-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.pie {
+  width: 140px;
+  height: 140px;
+  flex-shrink: 0;
+}
+
+.pie__slice {
+  stroke: var(--b3-theme-background);
+  stroke-width: 1;
+  cursor: pointer;
+}
+
+.pie__slice--0 {
+  fill: var(--b3-theme-primary);
+}
+
+.pie__slice--1 {
+  fill: color-mix(in srgb, var(--b3-theme-primary) 65%, var(--b3-theme-surface));
+}
+
+.pie__slice--2 {
+  fill: color-mix(in srgb, var(--b3-theme-primary) 40%, var(--b3-theme-surface));
+}
+
+.pie__slice--3 {
+  fill: color-mix(in srgb, var(--b3-theme-on-surface) 25%, var(--b3-theme-surface));
+}
+
+.pie-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  min-width: 140px;
+}
+
+.pie-legend__btn {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 4px 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.month-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.line-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.line-chart__expense {
+  stroke: var(--b3-theme-primary);
+  stroke-width: 2;
+}
+
+.line-chart__income {
+  stroke: var(--b3-theme-on-surface);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+  opacity: 0.85;
+}
+
+.bill-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.bill-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--b3-border-color);
+  cursor: pointer;
+  text-align: left;
+}
+
+.bill-row:hover {
+  background-color: var(--b3-list-hover);
+}
+
+.bill-row__date {
+  flex-shrink: 0;
+  width: 88px;
+  font-size: 12px;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.85;
+}
+
+.bill-row__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bill-row__amount {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+
+.bill-row__amount.is-income {
+  color: var(--b3-theme-primary);
+}
+
+.bill-row__tag {
+  flex-shrink: 0;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: var(--b3-border-radius);
+  border: 1px solid var(--b3-border-color);
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+  align-items: end;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background-color: color-mix(in srgb, var(--b3-theme-background) 55%, transparent);
+}
+
+.bill-sheet {
+  width: min(480px, 100%);
+  max-height: min(92vh, 640px);
+  display: flex;
+  flex-direction: column;
+  background-color: var(--b3-theme-background);
+  border-top: 1px solid var(--b3-border-color);
+  box-shadow: 0 -4px 24px color-mix(in srgb, var(--b3-theme-on-background) 12%, transparent);
+}
+
+.bill-sheet__head,
+.bill-sheet__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--b3-border-color);
+}
+
+.bill-sheet__foot {
+  border-bottom: 0;
+  border-top: 1px solid var(--b3-border-color);
+  justify-content: flex-end;
+}
+
+.bill-sheet__head h2 {
+  margin: 0;
+  flex: 1;
+  font-size: 16px;
+}
+
+.bill-sheet__body {
+  overflow: auto;
+  padding: 8px 12px 12px;
+}
+
+.invoice-ids {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-family: var(--b3-font-family-code, monospace);
+  font-size: 12px;
+}
+
+.data-section {
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--b3-border-color);
+}
+
+.data-section h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}

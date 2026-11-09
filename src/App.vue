@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
 import type { LedgerRepository } from "@/storage/repository.ts"
+import BillBoard from "@/ui/BillBoard.vue"
 import CategoryBoard from "@/ui/CategoryBoard.vue"
+import DataBoard from "@/ui/DataBoard.vue"
 import IconLibrary from "@/ui/IconLibrary.vue"
+import MonthBoard from "@/ui/MonthBoard.vue"
 import TryMatch from "@/ui/TryMatch.vue"
 
 const props = defineProps<{
@@ -22,7 +25,7 @@ const pages = [
 
 type PageId = typeof pages[number]["id"]
 
-const page = ref<PageId>("categories")
+const page = ref<PageId>("month")
 const currentLabel = computed(() => pages.find((item) => item.id === page.value)?.label ?? "")
 </script>
 
@@ -40,9 +43,12 @@ const currentLabel = computed(() => pages.find((item) => item.id === page.value)
       >{{ item.label }}</button>
     </nav>
     <div class="ledger__body">
-      <CategoryBoard v-if="page === 'categories'" :repo="props.repo" :mobile="props.mobile" />
+      <MonthBoard v-if="page === 'month'" :repo="props.repo" :mobile="props.mobile" />
+      <BillBoard v-else-if="page === 'bills'" :repo="props.repo" :mobile="props.mobile" />
+      <CategoryBoard v-else-if="page === 'categories'" :repo="props.repo" :mobile="props.mobile" />
       <TryMatch v-else-if="page === 'try'" :repo="props.repo" />
       <IconLibrary v-else-if="page === 'icons'" :repo="props.repo" :mobile="props.mobile" />
+      <DataBoard v-else-if="page === 'data'" :repo="props.repo" />
       <section v-else class="sheet">
         <h1>{{ currentLabel }}</h1>
       </section>
