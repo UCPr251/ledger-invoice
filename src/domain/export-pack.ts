@@ -1,0 +1,104 @@
+import { strFromU8, unzipSync, zipSync } from "fflate"
+import { PDFDocument } from "pdf-lib"
+import type { InvoiceMeta } from "./model.ts"
+import { fileExt } from "./invoice-export.ts"
+
+export interface PackedInvoice {
+  meta: InvoiceMeta
+  bytes: Uint8Array
+}
+
+export interface MergeResult {
+  pdf: Uint8Array | null
+  skipped: string[]
+}
+
+/** 复制 PDF 页，图片各成一页；失败项记入 skipped */
+export async function mergeInvoicesToPdf(items: readonly PackedInvoice[]): Promise<MergeResult> {
+  const merged = await PDFDocument.create()
+  const skipped: string[] = []
+  for (const item of items) {
+    try {
+      if (item.meta.mime === "application/pdf") {
+        const src = await PDFDocument.load(item.bytes, { ignoreEncryption: true })
+        const pages = await merged.copyPages(src, src.getPageIndices())
+        for (const page of pages) merged.addPage(page)
+        continue
+      }
+      if (item.meta.mime === "image/png") {
+        const image = await merged.embedPng(item.bytes)
+        const page = merged.addPage([image.width, image.height])
+        page.drawImage(image, { x: 0, y: 0, width: image.width, height: image.height })
+        continue
+      }
+      if (item.meta.mime === "image/jpeg") {
+        const image = await merged.embedJpg(item.bytes)
+        const page = merged.addPage([image.width, image.height])
+        page.drawImage(image, { x: 0, y: 0, width: image.width, height: image.height })
+        continue
+      }
+      skipped.push(item.meta.fileName)
+    } catch {
+      skipped.push(item.meta.fileName)
+    }
+  }
+  if (merged.getPageCount() === 0) return { pdf: null, skipped }
+  const pdf = await merged.save()
+  return { pdf, skipped }
+}
+
+/** 原始文件打进 ZIP */
+export function zipRawFiles(items: readonly PackedInvoice[]): Uint8Array {
+  const files: Record<string, Uint8Array> = {}
+  for (const item of items) {
+    const ext = fileExt(item.meta.fileName, item.meta.mime)
+    files[`${item.meta.id}.${ext}`] = item.bytes
+  }
+  return zipSync(files)
+}
+
+export interface BackupEntry {
+  path: string
+  kind: "json" | "bytes"
+  payload: Uint8Array | unknown
+}
+
+/** 整库条目压成单个 ZIP，根路径保留相对路径 */
+export function zipLibrary(entries: readonly BackupEntry[]): Uint8Array {
+  const files: Record<string, Uint8Array> = {}
+  const manifest: string[] = []
+  for (const entry of entries) {
+    manifest.push(entry.path)
+    if (entry.kind === "bytes") {
+      files[entry.path] = entry.payload as Uint8Array
+      continue
+    }
+    const text = typeof entry.payload === "string"
+      ? entry.payload
+      : JSON.stringify(entry.payload)
+    files[entry.path] = new TextEncoder().encode(text)
+  }
+  files["manifest.json"] = new TextEncoder().encode(JSON.stringify({ version: 1, paths: manifest }))
+  return zipSync(files)
+}
+
+export function unzipLibrary(zipBytes: Uint8Array): BackupEntry[] {
+  const decoded = unzipSync(zipBytes)
+  const manifestText = decoded["manifest.json"]
+  if (!manifestText) throw new Error("备份缺少 manifest.json")
+  const manifest = JSON.parse(strFromU8(manifestText)) as { paths?: string[] }
+  const paths = Array.isArray(manifest.paths) ? manifest.paths : []
+  const entries: BackupEntry[] = []
+  for (const path of paths) {
+    const payload = decoded[path]
+    if (!payload) continue
+    entries.push({
+      path,
+      kind: path.startsWith("files/") ? "bytes" : "json",
+      payload: path.startsWith("files/")
+        ? payload
+        : JSON.parse(strFromU8(payload)),
+    })
+  }
+  return entries
+}

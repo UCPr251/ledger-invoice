@@ -4,6 +4,7 @@ import type { LedgerRepository } from "@/storage/repository.ts"
 import BillBoard from "@/ui/BillBoard.vue"
 import CategoryBoard from "@/ui/CategoryBoard.vue"
 import DataBoard from "@/ui/DataBoard.vue"
+import InvoiceBoard from "@/ui/InvoiceBoard.vue"
 import IconLibrary from "@/ui/IconLibrary.vue"
 import MonthBoard from "@/ui/MonthBoard.vue"
 import TryMatch from "@/ui/TryMatch.vue"
@@ -48,6 +49,7 @@ const currentLabel = computed(() => pages.find((item) => item.id === page.value)
       <CategoryBoard v-else-if="page === 'categories'" :repo="props.repo" :mobile="props.mobile" />
       <TryMatch v-else-if="page === 'try'" :repo="props.repo" />
       <IconLibrary v-else-if="page === 'icons'" :repo="props.repo" :mobile="props.mobile" />
+      <InvoiceBoard v-else-if="page === 'invoices'" :repo="props.repo" />
       <DataBoard v-else-if="page === 'data'" :repo="props.repo" />
       <section v-else class="sheet">
         <h1>{{ currentLabel }}</h1>

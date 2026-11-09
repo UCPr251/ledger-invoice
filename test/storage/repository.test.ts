@@ -343,6 +343,24 @@ describe("categories and rules", () => {
   })
 })
 
+describe("library restore", () => {
+  it("rejects path traversal before changing the library", async () => {
+    const port = new MemoryStorage()
+    const repo = new LedgerRepository(port)
+    await repo.saveSettings({ budgetFen: null })
+    const before = await port.read("settings.json")
+    port.removes.length = 0
+    port.writes.length = 0
+    await assert.rejects(
+      () => repo.restoreLibrary([{ path: "../evil.json", kind: "json", payload: { version: 1 } }]),
+      /非法存储路径/,
+    )
+    assert.deepEqual(await port.read("settings.json"), before)
+    assert.equal(port.removes.length, 0)
+    assert.equal(port.writes.length, 0)
+  })
+})
+
 describe("partial files", () => {
   it("fills missing fields from objects and JSON strings", async () => {
     const port = new MemoryStorage()

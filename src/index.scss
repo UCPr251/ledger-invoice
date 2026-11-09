@@ -602,6 +602,67 @@
   font-size: 12px;
 }
 
+.bill-sheet--wide {
+  width: min(720px, 100%);
+}
+
+.split-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.split-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.warn {
+  color: var(--b3-theme-error);
+  font-size: 13px;
+}
+
+.dup-note,
+.dup-list,
+.invoice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.linkish {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--b3-theme-primary);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+
+.invoice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.invoice-card {
+  padding: 10px;
+  border: 1px solid var(--b3-border-color);
+  border-radius: 6px;
+}
+
+.invoice-card__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .data-section {
   margin-top: 20px;
   padding-top: 12px;

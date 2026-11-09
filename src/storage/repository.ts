@@ -8,11 +8,14 @@ import type {
   Settings,
 } from "../domain/model.ts"
 import { assertFen } from "../domain/money.ts"
+import { fileExt } from "../domain/invoice-export.ts"
 import {
   normalizeBills,
   normalizeCategories,
   normalizeIcons,
   normalizeInvoice,
+  normalizeInvoiceIndex,
+  type InvoiceIndexRow,
   normalizeMonths,
   normalizeRules,
   normalizeSettings,
@@ -24,6 +27,7 @@ import {
   type BillSummary,
 } from "../domain/query.ts"
 import type { StoragePort } from "./port.ts"
+import { assertRelativeStoragePath } from "./paths.ts"
 import { sampleCategories, sampleTravelRule } from "./sample.ts"
 
 const SETTINGS_FILE = "settings.json"
@@ -31,6 +35,15 @@ const CATEGORIES_FILE = "categories.json"
 const ICONS_FILE = "icons.json"
 const RULES_FILE = "rules.json"
 const BILL_INDEX_FILE = "bills/index.json"
+const INVOICE_INDEX_FILE = "invoices/index.json"
+const ROOT_JSON = [
+  "settings.json",
+  "categories.json",
+  "icons.json",
+  "rules.json",
+  BILL_INDEX_FILE,
+  INVOICE_INDEX_FILE,
+] as const
 
 interface Stored<T> {
   value: T
@@ -181,7 +194,7 @@ export class LedgerRepository {
     }
   }
 
-  /** 只改日期所在月，该月删空后才从月份索引里去掉 */
+  /** 只改日期所在月，该月删空后才从月份索引里去掉；发票无人引用时一并删掉 */
   async deleteBill(id: string, date: string): Promise<void> {
     const month = billMonth(date)
     const file = monthFile(month)
@@ -189,16 +202,21 @@ export class LedgerRepository {
     if (index.broken) throw new Error("无法读取账单月份索引，已取消删除")
     const months = index.months
     const bills = await this.requireBills(file, "已取消删除")
+    const removed = bills.find((item) => item.id === id)
     const next = bills.filter((item) => item.id !== id)
     if (next.length === bills.length) return
     if (next.length > 0) {
       await this.port.write(file, { version: 1, bills: next })
-      return
+    } else {
+      await this.port.remove(file)
+      const remaining = months.filter((item) => item !== month)
+      if (remaining.length !== months.length) {
+        await this.port.write(BILL_INDEX_FILE, { version: 1, months: remaining })
+      }
     }
-    await this.port.remove(file)
-    const remaining = months.filter((item) => item !== month)
-    if (remaining.length !== months.length) {
-      await this.port.write(BILL_INDEX_FILE, { version: 1, months: remaining })
+    if (!removed) return
+    for (const invoiceId of removed.invoiceIds) {
+      await this.purgeInvoiceIfUnreferenced(invoiceId)
     }
   }
 
@@ -223,6 +241,141 @@ export class LedgerRepository {
       invoiceNumber: invoice.invoiceNumber,
       text: invoice.text,
     })
+    await this.upsertInvoiceIndex(invoice)
+  }
+
+  async loadInvoiceIndex(): Promise<Stored<InvoiceIndexRow[]>> {
+    const parsed = await this.readDocument(INVOICE_INDEX_FILE)
+    if (parsed.broken) return { value: [], issues: parsed.issues }
+    const normalized = normalizeInvoiceIndex(parsed.value, INVOICE_INDEX_FILE)
+    if (normalized.broken) return { value: [], issues: [...parsed.issues, ...normalized.issues] }
+    return { value: normalized.value, issues: [...parsed.issues, ...normalized.issues] }
+  }
+
+  /** 只读索引元数据，按哈希或号码找已有发票 */
+  async findInvoiceDuplicate(
+    contentHash: string,
+    invoiceNumber: string,
+  ): Promise<InvoiceIndexRow | null> {
+    const index = await this.loadInvoiceIndex()
+    const hash = contentHash.trim()
+    const number = invoiceNumber.trim()
+    for (const row of index.value) {
+      if (hash && row.contentHash === hash) return row
+      if (number && row.invoiceNumber === number) return row
+    }
+    return null
+  }
+
+  async saveInvoiceBytes(id: string, fileName: string, mime: string, bytes: Uint8Array): Promise<void> {
+    const ext = fileExt(fileName, mime)
+    await this.port.writeBytes(`files/${id}.${ext}`, bytes)
+  }
+
+  async readInvoiceBytes(id: string, fileName: string, mime: string): Promise<Uint8Array | null> {
+    const ext = fileExt(fileName, mime)
+    return this.port.readBytes(`files/${id}.${ext}`)
+  }
+
+  async removeInvoiceAsset(id: string, fileName: string, mime: string): Promise<void> {
+    const ext = fileExt(fileName, mime)
+    await this.port.removeBytes(`files/${id}.${ext}`)
+  }
+
+  /** 按 listLibraryPaths 读出全部条目，供整库打包 */
+  async readLibraryEntries(): Promise<
+    { path: string, kind: "json" | "bytes", payload: Uint8Array | unknown }[]
+  > {
+    const paths = await this.listLibraryPaths()
+    const entries: { path: string, kind: "json" | "bytes", payload: Uint8Array | unknown }[] = []
+    for (const path of paths) {
+      if (path.startsWith("files/")) {
+        const bytes = await this.port.readBytes(path)
+        if (bytes) entries.push({ path, kind: "bytes", payload: bytes })
+        continue
+      }
+      const payload = await this.port.read(path)
+      if (payload == null || payload === "") continue
+      entries.push({ path, kind: "json", payload })
+    }
+    return entries
+  }
+
+  /** 列出整库路径，只凭索引和固定 JSON 名，不扫目录 */
+  async listLibraryPaths(): Promise<string[]> {
+    const paths: string[] = [...ROOT_JSON]
+    const months = await this.readIndex()
+    if (!months.broken) {
+      for (const month of months.months) paths.push(monthFile(month))
+    }
+    const invoiceIndex = await this.loadInvoiceIndex()
+    for (const row of invoiceIndex.value) {
+      paths.push(invoiceFile(row.id) ?? "")
+      paths.push(`files/${row.id}.${fileExt(row.fileName, row.mime)}`)
+    }
+    return paths.filter((item) => item.length > 0)
+  }
+
+  /**
+   * 确认后整本替换
+   * 备份里有的写入，当前有而备份没有的删掉
+   */
+  async restoreLibrary(
+    entries: ReadonlyArray<{ path: string, kind: "json" | "bytes", payload: Uint8Array | unknown }>,
+  ): Promise<void> {
+    const current = await this.listLibraryPaths()
+    for (const path of current) assertRelativeStoragePath(path)
+    for (const entry of entries) assertRelativeStoragePath(entry.path)
+    const nextSet = new Set(entries.map((item) => item.path))
+    for (const path of current) {
+      if (nextSet.has(path)) continue
+      if (path.startsWith("files/")) await this.port.removeBytes(path)
+      else await this.port.remove(path)
+    }
+    for (const entry of entries) {
+      if (entry.kind === "bytes") await this.port.writeBytes(entry.path, entry.payload as Uint8Array)
+      else await this.port.write(entry.path, entry.payload)
+    }
+  }
+
+  /** 返回引用某张发票的全部账单 */
+  async billsReferencingInvoice(invoiceId: string): Promise<Bill[]> {
+    const loaded = await this.loadBills()
+    return loaded.value.filter((bill) => bill.invoiceIds.includes(invoiceId))
+  }
+
+  private async upsertInvoiceIndex(invoice: InvoiceMeta): Promise<void> {
+    const index = await this.loadInvoiceIndex()
+    const rows = index.value.filter((item) => item.id !== invoice.id)
+    rows.push({
+      id: invoice.id,
+      contentHash: invoice.contentHash,
+      invoiceNumber: invoice.invoiceNumber,
+      fileName: invoice.fileName,
+      mime: invoice.mime,
+    })
+    rows.sort((left, right) => left.id.localeCompare(right.id))
+    await this.port.write(INVOICE_INDEX_FILE, { version: 1, invoices: rows })
+  }
+
+  private async removeFromInvoiceIndex(id: string): Promise<void> {
+    const index = await this.loadInvoiceIndex()
+    const rows = index.value.filter((item) => item.id !== id)
+    if (rows.length === index.value.length) return
+    await this.port.write(INVOICE_INDEX_FILE, { version: 1, invoices: rows })
+  }
+
+  private async purgeInvoiceIfUnreferenced(invoiceId: string): Promise<void> {
+    if (!invoiceId) return
+    const refs = await this.billsReferencingInvoice(invoiceId)
+    if (refs.length > 0) return
+    const loaded = await this.loadInvoice(invoiceId)
+    const file = invoiceFile(invoiceId)
+    if (file) await this.port.remove(file)
+    if (loaded.value) {
+      await this.removeInvoiceAsset(invoiceId, loaded.value.fileName, loaded.value.mime)
+    }
+    await this.removeFromInvoiceIndex(invoiceId)
   }
 
   async searchBills(query: BillQuery): Promise<Stored<Bill[]>> {

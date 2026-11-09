@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue"
 import { MoneyError, formatFen, parseYuanToFen } from "@/domain/money.ts"
+import { unzipLibrary, zipLibrary } from "@/domain/export-pack.ts"
 import type { Settings } from "@/domain/model.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
 
@@ -13,6 +14,7 @@ const budgetDraft = ref("")
 const error = ref("")
 const status = ref("")
 const ready = ref(false)
+const restoreInput = ref<HTMLInputElement | null>(null)
 
 onMounted(() => {
   void load()
@@ -67,6 +69,49 @@ async function clearBudget() {
   }
 }
 
+async function exportLibrary() {
+  error.value = ""
+  status.value = ""
+  try {
+    const entries = await props.repo.readLibraryEntries()
+    const zip = zipLibrary(entries)
+    const blob = new Blob([zip], { type: "application/zip" })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement("a")
+    anchor.href = url
+    anchor.download = `ledger-invoice-backup-${new Date().toISOString().slice(0, 10)}.zip`
+    anchor.click()
+    URL.revokeObjectURL(url)
+    status.value = `已导出 ${entries.length} 个条目`
+  } catch (caught) {
+    error.value = caught instanceof Error ? caught.message : String(caught)
+  }
+}
+
+function pickRestore() {
+  restoreInput.value?.click()
+}
+
+async function onRestoreFile(event: Event) {
+  const target = event.target as HTMLInputElement
+  const file = target.files?.[0]
+  target.value = ""
+  if (!file) return
+  error.value = ""
+  status.value = ""
+  const ok = confirm("恢复将整本替换当前数据，备份里没有的文件会被删除，是否继续？")
+  if (!ok) return
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const entries = unzipLibrary(bytes)
+    await props.repo.restoreLibrary(entries)
+    status.value = `已恢复 ${entries.length} 个条目`
+    await load()
+  } catch (caught) {
+    error.value = caught instanceof Error ? caught.message : String(caught)
+  }
+}
+
 </script>
 
 <template>
@@ -87,12 +132,15 @@ async function clearBudget() {
       </div>
     </section>
     <section class="data-section">
-      <h2>导出</h2>
-      <p class="muted">下一段实现</p>
+      <h2>整库导出</h2>
+      <p class="muted">打包私有目录里的 JSON 与原始发票文件</p>
+      <button type="button" class="b3-button" @click="exportLibrary">导出备份 ZIP</button>
     </section>
     <section class="data-section">
-      <h2>恢复</h2>
-      <p class="muted">下一段实现</p>
+      <h2>整库恢复</h2>
+      <p class="muted">确认后替换当前库，取消则不改动</p>
+      <input ref="restoreInput" type="file" accept=".zip,application/zip" hidden @change="onRestoreFile">
+      <button type="button" class="b3-button b3-button--outline" @click="pickRestore">选择备份并恢复</button>
     </section>
   </section>
 </template>

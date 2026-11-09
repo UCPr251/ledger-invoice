@@ -2,9 +2,10 @@
 import { computed, ref, watch } from "vue"
 import { placeCategories } from "@/domain/match.ts"
 import { MoneyError, formatFen, parseYuanToFen } from "@/domain/money.ts"
-import type { Bill, BillType, Category, CustomIcon } from "@/domain/model.ts"
+import type { Bill, BillType, Category, CustomIcon, InvoiceMeta } from "@/domain/model.ts"
 import { localToday } from "@/domain/dates.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
+import { storePendingInvoice, type InvoicePrefill } from "@/ui/invoice-flow.ts"
 
 const props = defineProps<{
   open: boolean
@@ -12,12 +13,19 @@ const props = defineProps<{
   categories: readonly Category[]
   icons: readonly CustomIcon[]
   repo: LedgerRepository
+  prefill?: InvoicePrefill | null
+  duplicateBills?: readonly Bill[]
+  duplicateInLibrary?: boolean
+  canSplit?: boolean
+  pendingInvoice?: InvoiceMeta | null
 }>()
 
 const emit = defineEmits<{
   close: []
   saved: []
   deleted: []
+  split: []
+  openBill: [billId: string]
 }>()
 
 const type = ref<BillType>("expense")
@@ -33,8 +41,8 @@ const categoryTouched = ref(false)
 const categoryOptions = computed(() => placeCategories(props.categories))
 
 watch(
-  () => [props.open, props.bill] as const,
-  ([open, bill]) => {
+  () => [props.open, props.bill, props.prefill] as const,
+  ([open, bill, prefill]) => {
     if (!open) return
     error.value = ""
     categoryTouched.value = false
@@ -48,6 +56,15 @@ watch(
       return
     }
     type.value = "expense"
+    if (prefill) {
+      amountYuan.value = prefill.amountYuan
+      date.value = prefill.date || localToday()
+      categoryId.value = prefill.categoryId
+      remark.value = prefill.remark
+      invoiceIds.value = prefill.invoiceId ? [prefill.invoiceId] : []
+      categoryTouched.value = prefill.categorySource === "manual"
+      return
+    }
     amountYuan.value = ""
     date.value = localToday()
     categoryId.value = ""
@@ -85,10 +102,13 @@ async function save() {
     invoiceIds: [...invoiceIds.value],
     categorySource: base
       ? (categoryTouched.value || base.categoryId !== categoryId.value ? "manual" : base.categorySource)
-      : "manual",
+      : (categoryTouched.value ? "manual" : (props.prefill?.categorySource ?? "manual")),
   }
   busy.value = true
   try {
+    if (props.pendingInvoice && invoiceIds.value.includes(props.pendingInvoice.id)) {
+      await storePendingInvoice(props.repo, props.pendingInvoice)
+    }
     await props.repo.saveBill(next)
     emit("saved")
     emit("close")
@@ -160,9 +180,29 @@ async function remove() {
             <li v-for="id in invoiceIds" :key="id">{{ id }}</li>
           </ul>
         </div>
+        <p v-if="duplicateInLibrary && (!duplicateBills || duplicateBills.length === 0)" class="warn">
+          该发票文件已在库中，仍可保存
+        </p>
+        <div v-if="duplicateBills && duplicateBills.length > 0" class="dup-note">
+          <p class="warn">该发票已入账，仍可保存</p>
+          <ul class="dup-list">
+            <li v-for="item in duplicateBills" :key="item.id">
+              <button type="button" class="linkish" @click="emit('openBill', item.id)">
+                {{ item.date }} · {{ formatFen(item.amountFen) }} 元
+              </button>
+            </li>
+          </ul>
+        </div>
         <p v-if="error" class="error">{{ error }}</p>
       </div>
       <footer class="bill-sheet__foot">
+        <button
+          v-if="canSplit && !bill"
+          type="button"
+          class="b3-button b3-button--outline"
+          :disabled="busy"
+          @click="emit('split')"
+        >按明细拆开</button>
         <button type="button" class="b3-button b3-button--outline" :disabled="busy" @click="emit('close')">取消</button>
         <button type="button" class="b3-button b3-button--text error" :disabled="busy || !bill" @click="remove">删除</button>
         <button type="button" class="b3-button" :disabled="busy" @click="save">保存</button>

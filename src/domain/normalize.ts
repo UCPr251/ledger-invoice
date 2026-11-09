@@ -67,7 +67,43 @@ export function normalizeMonths(raw: unknown, file: string): { value: string[], 
   return { value, issues: list.issues, broken: false }
 }
 
-/** 发票元数据，这一段不读取、不保存原始文件字节 */
+export interface InvoiceIndexRow {
+  id: string
+  contentHash: string
+  invoiceNumber: string
+  fileName: string
+  mime: string
+}
+
+/** 发票索引只保留查重和列清单需要的字段 */
+export function normalizeInvoiceIndex(
+  raw: unknown,
+  file: string,
+): { value: InvoiceIndexRow[], issues: ReadIssue[], broken: boolean } {
+  const list = listDocument(raw, "invoices", file)
+  if (list.broken) return { value: [], issues: list.issues, broken: true }
+  const value: InvoiceIndexRow[] = []
+  const seen = new Set<string>()
+  for (const item of list.items) {
+    if (!isRecord(item)) {
+      list.issues.push({ file, reason: "发票索引项不是对象" })
+      continue
+    }
+    const id = text(item, "id")
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    value.push({
+      id,
+      contentHash: text(item, "contentHash"),
+      invoiceNumber: text(item, "invoiceNumber"),
+      fileName: text(item, "fileName"),
+      mime: text(item, "mime"),
+    })
+  }
+  return { value, issues: list.issues, broken: false }
+}
+
+/** 发票元数据 */
 export function normalizeInvoice(raw: unknown, file: string): { value: InvoiceMeta | null, issues: ReadIssue[] } {
   if (raw == null) return { value: null, issues: [] }
   if (!isRecord(raw)) {

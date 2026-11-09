@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs"
+import { copyFileSync, existsSync } from "node:fs"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import vue from "@vitejs/plugin-vue"
@@ -43,6 +43,14 @@ export default defineConfig(({
 
   const isWatch = process.argv.includes("--watch") || process.argv.includes("-w")
   const distDir = isWatch ? devDistDir : "./dist"
+  const pdfWorkerSrc = resolve(rootDir, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs")
+  const pdfWorkerCopy = {
+    name: "copy-pdf-worker",
+    writeBundle() {
+      if (!existsSync(pdfWorkerSrc)) return
+      copyFileSync(pdfWorkerSrc, resolve(distDir, "pdf.worker.min.mjs"))
+    },
+  }
 
   return {
     resolve: {
@@ -107,6 +115,7 @@ export default defineConfig(({
       },
       rollupOptions: {
         plugins: [
+          pdfWorkerCopy,
           ...(isWatch
             ? [
               livereload(devDistDir),
