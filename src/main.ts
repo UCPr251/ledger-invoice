@@ -2,7 +2,7 @@ import { getBackend, openTab, type Plugin } from "siyuan"
 import { detectEnv } from "@/env"
 import { LedgerRepository } from "@/storage/repository.ts"
 import { SiyuanStorage } from "@/storage/siyuan.ts"
-import { mountLedger, unmountAll, unmountLedger } from "@/ui/mount.ts"
+import { mountLedger, unmountAll, unmountLedger } from "@/app/mount.ts"
 
 const TAB_TYPE = "main"
 const DOCK_ID = "main"

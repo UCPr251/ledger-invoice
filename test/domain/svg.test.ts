@@ -1,7 +1,7 @@
 import { DOMParser, XMLSerializer } from "@xmldom/xmldom"
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { classifyCategoryIcon, prepareCustomIcon, sanitizeSvg } from "../../src/domain/svg.ts"
+import { classifyCategoryIcon, prepareCustomIcon, sanitizeSvg } from "../../src/domain/icons/svg.ts"
 
 globalThis.DOMParser = DOMParser as unknown as typeof globalThis.DOMParser
 globalThis.XMLSerializer = XMLSerializer as unknown as typeof globalThis.XMLSerializer

@@ -1,6 +1,6 @@
 import { strFromU8, unzipSync, zipSync } from "fflate"
 import { PDFDocument } from "pdf-lib"
-import type { InvoiceMeta } from "./model.ts"
+import type { InvoiceMeta } from "../model.ts"
 import { fileExt } from "./invoice-export.ts"
 
 export interface PackedInvoice {

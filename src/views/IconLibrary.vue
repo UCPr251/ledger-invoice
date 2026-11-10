@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue"
-import { builtinIconList } from "@/domain/builtin-icons.ts"
+import { builtinIconList } from "@/domain/icons/builtin-icons.ts"
 import type { Category, CustomIcon } from "@/domain/model.ts"
-import { prepareCustomIcon, sanitizeSvg } from "@/domain/svg.ts"
+import { prepareCustomIcon, sanitizeSvg } from "@/domain/icons/svg.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
-import IconMark from "@/ui/IconMark.vue"
+import IconMark from "@/components/IconMark.vue"
 
 interface IconDraft {
   key: string

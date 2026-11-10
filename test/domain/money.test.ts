@@ -5,7 +5,7 @@ import {
   formatFen,
   MoneyError,
   parseYuanToFen,
-} from "../../src/domain/money.ts"
+} from "../../src/domain/money/money.ts"
 
 describe("parseYuanToFen", () => {
   it("parses a non-negative yuan string into integer fen", () => {

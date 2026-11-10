@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue"
-import { builtinIconList } from "@/domain/builtin-icons.ts"
-import { classifyCategoryIcon, sanitizeSvg } from "@/domain/svg.ts"
+import { builtinIconList } from "@/domain/icons/builtin-icons.ts"
+import { classifyCategoryIcon, sanitizeSvg } from "@/domain/icons/svg.ts"
 
 const props = defineProps<{
   icon: string

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue"
-import { formatFen } from "@/domain/money.ts"
-import { monthRange } from "@/domain/dates.ts"
+import { formatFen } from "@/domain/money/money.ts"
+import { monthRange } from "@/domain/bills/dates.ts"
 
 const props = defineProps<{
   monthKey: string

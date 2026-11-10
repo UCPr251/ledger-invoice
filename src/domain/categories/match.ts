@@ -1,4 +1,4 @@
-import type { Category, Rule } from "./model.ts"
+import type { Category, Rule } from "../model.ts"
 
 interface PlacedCategory {
   category: Category

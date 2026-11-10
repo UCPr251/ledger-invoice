@@ -7,8 +7,8 @@ import type {
   Rule,
   Settings,
 } from "../domain/model.ts"
-import { assertFen } from "../domain/money.ts"
-import { fileExt } from "../domain/invoice-export.ts"
+import { assertFen } from "../domain/money/money.ts"
+import { fileExt } from "../domain/invoices/invoice-export.ts"
 import {
   normalizeBills,
   normalizeCategories,
@@ -19,13 +19,13 @@ import {
   normalizeMonths,
   normalizeRules,
   normalizeSettings,
-} from "../domain/normalize.ts"
+} from "./normalize.ts"
 import {
   searchBills as filterBills,
   summarize as summarizeBills,
   type BillQuery,
   type BillSummary,
-} from "../domain/query.ts"
+} from "../domain/bills/query.ts"
 import type { StoragePort } from "./port.ts"
 import { assertRelativeStoragePath } from "./paths.ts"
 import { sampleCategories, sampleTravelRule } from "./sample.ts"

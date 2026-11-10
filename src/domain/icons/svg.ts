@@ -1,5 +1,5 @@
 import { builtinIconList } from "./builtin-icons.ts"
-import type { CustomIcon } from "./model.ts"
+import type { CustomIcon } from "../model.ts"
 
 const ALLOWED_TAGS = new Set(["svg", "path", "circle", "rect", "line", "polyline", "polygon", "g", "title"])
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" })

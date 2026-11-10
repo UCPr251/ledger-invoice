@@ -1,9 +1,9 @@
-import { sha256Hex } from "@/domain/hash.ts"
-import { parseInvoiceText, splitInvoiceLines } from "@/domain/invoice-parse.ts"
-import { matchText } from "@/domain/match.ts"
-import { addFen, formatFen, parseYuanToFen } from "@/domain/money.ts"
+import { sha256Hex } from "@/domain/invoices/hash.ts"
+import { parseInvoiceText, splitInvoiceLines } from "@/domain/invoices/invoice-parse.ts"
+import { matchText } from "@/domain/categories/match.ts"
+import { addFen, formatFen, parseYuanToFen } from "@/domain/money/money.ts"
 import type { Bill, Category, InvoiceMeta, Rule } from "@/domain/model.ts"
-import { extractPdfText } from "@/domain/pdf-text.ts"
+import { extractPdfText } from "@/domain/invoices/pdf-text.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
 
 const ACCEPT = new Set(["application/pdf", "image/png", "image/jpeg"])

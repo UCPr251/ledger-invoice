@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue"
-import { matchText } from "@/domain/match.ts"
+import { matchText } from "@/domain/categories/match.ts"
 import type { Category, Rule } from "@/domain/model.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
 

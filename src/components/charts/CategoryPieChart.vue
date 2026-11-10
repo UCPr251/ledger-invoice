@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
-import { placeCategories } from "@/domain/match.ts"
-import { formatFen } from "@/domain/money.ts"
+import { placeCategories } from "@/domain/categories/match.ts"
+import { formatFen } from "@/domain/money/money.ts"
 import type { Category } from "@/domain/model.ts"
-import { rollupExpenseFen } from "@/domain/rollup.ts"
+import { rollupExpenseFen } from "@/domain/bills/rollup.ts"
 
 const props = defineProps<{
   categories: readonly Category[]

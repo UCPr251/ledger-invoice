@@ -1,4 +1,4 @@
-import { MoneyError, parseYuanToFen } from "./money.ts"
+import { MoneyError, parseYuanToFen } from "../money/money.ts"
 
 export interface ParsedInvoice {
   invoiceNumber: string

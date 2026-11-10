@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue"
-import { formatFen } from "@/domain/money.ts"
-import { invoiceIdsForBills } from "@/domain/invoice-export.ts"
-import { mergeInvoicesToPdf, zipRawFiles, type PackedInvoice } from "@/domain/export-pack.ts"
+import { formatFen } from "@/domain/money/money.ts"
+import { invoiceIdsForBills } from "@/domain/invoices/invoice-export.ts"
+import { mergeInvoicesToPdf, zipRawFiles, type PackedInvoice } from "@/domain/invoices/export-pack.ts"
 import type { Bill, Category, InvoiceMeta, Rule } from "@/domain/model.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
-import BillSheet from "@/ui/BillSheet.vue"
-import BillSplitSheet from "@/ui/BillSplitSheet.vue"
-import { dropPendingInvoice, importInvoiceFile, type ImportInvoiceResult } from "@/ui/invoice-flow.ts"
+import BillSheet from "@/components/BillSheet.vue"
+import BillSplitSheet from "@/components/BillSplitSheet.vue"
+import { dropPendingInvoice, importInvoiceFile, type ImportInvoiceResult } from "@/services/invoice-flow.ts"
 
 const props = defineProps<{
   repo: LedgerRepository

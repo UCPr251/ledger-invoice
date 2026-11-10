@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue"
-import { formatFen } from "@/domain/money.ts"
+import { formatFen } from "@/domain/money/money.ts"
 
 const props = defineProps<{
   expenseFen: number

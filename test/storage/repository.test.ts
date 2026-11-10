@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import type { Bill, Category, InvoiceMeta } from "../../src/domain/model.ts"
-import { MoneyError } from "../../src/domain/money.ts"
+import { MoneyError } from "../../src/domain/money/money.ts"
 import { MemoryStorage } from "../../src/storage/memory.ts"
 import { LedgerRepository } from "../../src/storage/repository.ts"
 

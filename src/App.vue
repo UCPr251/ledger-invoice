@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
 import type { LedgerRepository } from "@/storage/repository.ts"
-import BillBoard from "@/ui/BillBoard.vue"
-import CategoryBoard from "@/ui/CategoryBoard.vue"
-import DataBoard from "@/ui/DataBoard.vue"
-import InvoiceBoard from "@/ui/InvoiceBoard.vue"
-import IconLibrary from "@/ui/IconLibrary.vue"
-import MonthBoard from "@/ui/MonthBoard.vue"
-import TryMatch from "@/ui/TryMatch.vue"
+import BillBoard from "@/views/BillBoard.vue"
+import CategoryBoard from "@/views/CategoryBoard.vue"
+import DataBoard from "@/views/DataBoard.vue"
+import InvoiceBoard from "@/views/InvoiceBoard.vue"
+import IconLibrary from "@/views/IconLibrary.vue"
+import MonthBoard from "@/views/MonthBoard.vue"
+import TryMatch from "@/views/TryMatch.vue"
 
 const props = defineProps<{
   mobile: boolean

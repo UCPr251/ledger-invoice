@@ -1,4 +1,4 @@
-import type { Bill } from "./model.ts"
+import type { Bill } from "../model.ts"
 
 /** 按账单日期闭区间收集发票 id，同一文件只出现一次 */
 export function invoiceIdsForBills(

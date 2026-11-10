@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import type { Category } from "../../src/domain/model.ts"
-import { rollupExpenseFen } from "../../src/domain/rollup.ts"
+import { rollupExpenseFen } from "../../src/domain/bills/rollup.ts"
 
 const tree: Category[] = [
   { id: "meal", parentId: null, name: "餐饮", icon: "meal", matchPattern: "", sort: 0 },

@@ -9,7 +9,7 @@ import type {
   ReadIssue,
   Rule,
   Settings,
-} from "./model.ts"
+} from "../domain/model.ts"
 
 interface ListRead<T> {
   value: T[]

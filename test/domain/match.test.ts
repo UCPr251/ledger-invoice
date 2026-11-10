@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import type { Category, Rule } from "../../src/domain/model.ts"
-import { isValidPattern, matchText } from "../../src/domain/match.ts"
+import { isValidPattern, matchText } from "../../src/domain/categories/match.ts"
 import { sampleCategories, sampleTravelRule } from "../../src/storage/sample.ts"
 
 describe("matchText", () => {

@@ -1,7 +1,7 @@
 import {
   Plugin,
 } from "siyuan"
-import "@/index.scss"
+import "@/styles/index.scss"
 import pluginInfo from "../plugin.json" with { type: "json" }
 import { detectEnv } from "@/env"
 import { destroy, getPlugin, init } from "@/main"

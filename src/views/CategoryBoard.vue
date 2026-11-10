@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from "vue"
-import { builtinIconList } from "@/domain/builtin-icons.ts"
-import { isValidPattern, placeCategories } from "@/domain/match.ts"
-import { classifyCategoryIcon } from "@/domain/svg.ts"
+import { builtinIconList } from "@/domain/icons/builtin-icons.ts"
+import { isValidPattern, placeCategories } from "@/domain/categories/match.ts"
+import { classifyCategoryIcon } from "@/domain/icons/svg.ts"
 import type { Category, CustomIcon, Rule } from "@/domain/model.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
-import IconMark from "@/ui/IconMark.vue"
+import IconMark from "@/components/IconMark.vue"
 
 const props = defineProps<{
   repo: LedgerRepository

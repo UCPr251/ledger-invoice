@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue"
-import { currentMonthKey, monthRange } from "@/domain/dates.ts"
-import { formatFen } from "@/domain/money.ts"
+import { currentMonthKey, monthRange } from "@/domain/bills/dates.ts"
+import { formatFen } from "@/domain/money/money.ts"
 import type { Bill, Category, CustomIcon, Settings } from "@/domain/model.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
-import BillSheet from "@/ui/BillSheet.vue"
-import BudgetProgressChart from "@/ui/BudgetProgressChart.vue"
-import CategoryPieChart from "@/ui/CategoryPieChart.vue"
-import DailyLinesChart from "@/ui/DailyLinesChart.vue"
-import IconMark from "@/ui/IconMark.vue"
-import { MoneyError, parseYuanToFen } from "@/domain/money.ts"
+import BillSheet from "@/components/BillSheet.vue"
+import BudgetProgressChart from "@/components/charts/BudgetProgressChart.vue"
+import CategoryPieChart from "@/components/charts/CategoryPieChart.vue"
+import DailyLinesChart from "@/components/charts/DailyLinesChart.vue"
+import IconMark from "@/components/IconMark.vue"
+import { MoneyError, parseYuanToFen } from "@/domain/money/money.ts"
 
 const props = defineProps<{
   repo: LedgerRepository

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref, watch } from "vue"
-import { MoneyError, addFen, formatFen, parseYuanToFen } from "@/domain/money.ts"
+import { MoneyError, addFen, formatFen, parseYuanToFen } from "@/domain/money/money.ts"
 import type { Bill, BillType, Category, InvoiceMeta } from "@/domain/model.ts"
-import { localToday } from "@/domain/dates.ts"
+import { localToday } from "@/domain/bills/dates.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
-import { placeCategories } from "@/domain/match.ts"
-import { storePendingInvoice, type SplitDraftLine } from "@/ui/invoice-flow.ts"
+import { placeCategories } from "@/domain/categories/match.ts"
+import { storePendingInvoice, type SplitDraftLine } from "@/services/invoice-flow.ts"
 
 const props = defineProps<{
   open: boolean

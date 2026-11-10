@@ -1,5 +1,5 @@
-import type { Category } from "./model.ts"
-import { addFen } from "./money.ts"
+import type { Category } from "../model.ts"
+import { addFen } from "../money/money.ts"
 
 /**
  * 把各类别自身支出分滚成「自身加全部子孙」

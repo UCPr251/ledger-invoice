@@ -2,9 +2,9 @@ import type {
   Bill,
   Category,
   InvoiceMeta,
-} from "./model.ts"
-import { addFen } from "./money.ts"
-import type { BillType } from "./model.ts"
+} from "../model.ts"
+import { addFen } from "../money/money.ts"
+import type { BillType } from "../model.ts"
 
 export interface BillQuery {
   text?: string

@@ -1,5 +1,5 @@
 import * as pdfjs from "pdfjs-dist"
-import pluginInfo from "../../plugin.json" with { type: "json" }
+import pluginInfo from "../../../plugin.json" with { type: "json" }
 
 let workerReady = false
 
