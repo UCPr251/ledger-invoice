@@ -70,7 +70,7 @@ export function placeCategories(categories: readonly Category[]): PlacedCategory
 
 /**
  * 对抽出的全文只匹配一次，顺序固定
- * 启用的全局规则按 sort 升序；再是非空类别正则，深节点优先，同一深度按显示顺序；最后是类别名的大小写不敏感包含
+ * 全局规则按 sort 升序。类别正则先看收费项目分支，深节点优先，同一深度按显示顺序。最后查找类别名。
  * 非法正则跳过，都不中则类别留空
  */
 export function matchText(
@@ -80,14 +80,14 @@ export function matchText(
 ): TextMatch {
   // PDF.js 会在逐字排版的汉字之间插入空格。保留原文供自定义正则匹配。
   const joined = text.replace(/([\u3400-\u9fff])\s+(?=[\u3400-\u9fff])/g, "$1")
-  const matches = (pattern: string) => {
-    if (!pattern || !isValidPattern(pattern)) return false
+  const match = (pattern: string) => {
+    if (!pattern || !isValidPattern(pattern)) return
     const regex = new RegExp(pattern)
-    return regex.test(text) || (joined !== text && regex.test(joined))
+    if (regex.test(text) || (joined !== text && regex.test(joined))) return regex
   }
   const enabled = rules.filter((rule) => rule.enabled).slice().sort((left, right) => left.sort - right.sort)
   for (const rule of enabled) {
-    if (matches(rule.pattern)) {
+    if (match(rule.pattern)) {
       return { level: "global", ruleId: rule.id, categoryId: rule.categoryId }
     }
   }
@@ -95,12 +95,33 @@ export function matchText(
     if (left.depth !== right.depth) return right.depth - left.depth
     return left.displayIndex - right.displayIndex
   })
-  for (const item of ordered) {
-    const pattern = item.category.matchPattern
-    if (matches(pattern)) {
-      return { level: "pattern", ruleId: "", categoryId: item.category.id }
+  // 数电票的 *税收分类*收费项目 比地址、收件内容和商户名称更可靠。
+  // 先确定收费项目对应的分支，再用全文细分，例如从交通运输服务细分到打车。
+  const projects = (text.match(/\*[\u3400-\u9fff ]{2,32}\* *[^*\s¥￥\d]{1,24}/g) ?? [])
+    .map(project => project.replace(/ /g, ""))
+  const hits = []
+  for (const {category} of ordered) {
+    const regex = match(category.matchPattern)
+    if (!regex) continue
+    hits.push(category)
+    if (!projects.length) break
+    if (projects.some(project => regex.test(project))) {
+      const byId = new Map(categories.map(c => [c.id,c]))
+      const belongs = (candidate: Category) => {
+        const seen = new Set<string>()
+        let current: Category | undefined = candidate
+        while (current && !seen.has(current.id)) {
+          if (current.id === category.id) return true
+          seen.add(current.id)
+          current = current.parentId ? byId.get(current.parentId) : undefined
+        }
+        return false
+      }
+      const specific = hits.find(belongs) ?? category
+      return { level: "pattern", ruleId: "", categoryId: specific.id }
     }
   }
+  if (hits.length) return { level:"pattern", ruleId:"", categoryId:hits[0].id }
   const haystack = joined.toLowerCase(), original = text.toLowerCase()
   for (const item of ordered) {
     const name = item.category.name.trim()

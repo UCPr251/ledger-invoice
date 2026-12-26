@@ -28,7 +28,7 @@ import {
 } from "../domain/bills/query.ts"
 import type { StoragePort } from "./port.ts"
 import { assertRelativeStoragePath } from "./paths.ts"
-import { isLegacyRule, sampleCategories, sampleTravelRule, upgradeCategories } from "./sample.ts"
+import { DEFAULTS_VERSION, isLegacyRule, sampleCategories, sampleTravelRule, upgradeCategories } from "./sample.ts"
 import { validateBackup } from "./backup.ts"
 import type { BackupEntry } from "../domain/invoices/export-pack.ts"
 
@@ -88,12 +88,17 @@ export class LedgerRepository {
     const normalized = normalizeCategories(parsed.value, CATEGORIES_FILE)
     if (normalized.broken) return { value: [], issues: [...parsed.issues, ...normalized.issues] }
     const doc = parsed.value as {initialized?: boolean, defaultsVersion?: number} | undefined
-    if (normalized.issues.length || (doc?.defaultsVersion ?? 0) >= 2) return normalized
+    const version = doc?.defaultsVersion ?? 1
+    if (normalized.issues.length || version >= DEFAULTS_VERSION) return normalized
     const fresh = normalized.vacant && !doc?.initialized
-    if (!fresh && !normalized.value.some(c => c.id === "travel" && c.name === "出行")) {
+    if (!fresh && !normalized.value.some(c => ["travel","meal","daily","home","wage"].includes(c.id))) {
       return normalized
     }
-    const categories = fresh ? sampleCategories() : upgradeCategories(normalized.value)
+    const categories = fresh ? sampleCategories() : upgradeCategories(normalized.value, version)
+    if (version >= 2 && !fresh) {
+      await this.saveCategories(categories)
+      return { value: categories, issues: [] }
+    }
     const rules = await this.loadRules()
     if (rules.issues.length) return { value: categories, issues: [] }
     const sample = sampleTravelRule()
@@ -112,7 +117,7 @@ export class LedgerRepository {
   }
 
   async saveCategories(categories: readonly Category[]): Promise<void> {
-    await this.port.write(CATEGORIES_FILE, { version: 1, categories, initialized: true, defaultsVersion: 2 })
+    await this.port.write(CATEGORIES_FILE, { version: 1, categories, initialized: true, defaultsVersion: DEFAULTS_VERSION })
   }
 
   async loadIcons(): Promise<Stored<CustomIcon[]>> {

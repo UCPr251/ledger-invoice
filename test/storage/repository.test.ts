@@ -271,7 +271,7 @@ describe("categories and rules", () => {
     const port = new MemoryStorage()
     const repo = new LedgerRepository(port)
     const first = await repo.loadCategories()
-    assert.deepEqual(first.value.map((item) => item.id), SAMPLE_IDS)
+    assert.deepEqual(first.value.slice(0,SAMPLE_IDS.length).map((item) => item.id), SAMPLE_IDS)
     const byId = new Map(first.value.map((item) => [item.id, item]))
     assert.equal(byId.get("meal")?.icon, "meal")
     assert.equal(byId.get("breakfast")?.parentId, "meal")
@@ -307,7 +307,7 @@ describe("categories and rules", () => {
     })
     const emptyRepo = new LedgerRepository(empty)
     const seeded = await emptyRepo.loadCategories()
-    assert.deepEqual(seeded.value.map((item) => item.id), SAMPLE_IDS)
+    assert.deepEqual(seeded.value,first.value)
     const seededRules = await emptyRepo.loadRules()
     assert.deepEqual(seededRules.value.map((item) => item.id), ["mine", "rule-travel"])
     assert.equal(seededRules.value[0]?.enabled, false)
@@ -374,6 +374,25 @@ describe("categories and rules", () => {
     assert.equal((await repo.loadSettings()).value.budgetFen,2500)
     await repo.saveSettings({budgetFen:null})
     assert.deepEqual((await repo.loadSettings()).value,{budgetFen:null,invoiceDate:"issue"})
+  })
+
+  it("extends v2 trees without bringing back deleted categories or overwriting custom data", async () => {
+    const port = new MemoryStorage(), repo = new LedgerRepository(port)
+    const old = [
+      {...category("travel","差旅路费",null),matchPattern:"专门规则"},
+      category("daily","日用",null),
+      category("my-own","超市便利","daily"),
+    ]
+    await port.write("categories.json",{version:1,defaultsVersion:2,categories:old})
+    const first = (await repo.loadCategories()).value
+    assert.deepEqual(first.slice(0,old.length),old)
+    assert.ok(first.some(c=>c.id==="parking"))
+    assert.ok(!first.some(c=>["rail","phone","metro","market"].includes(c.id)))
+    assert.equal(first.filter(c=>c.name==="超市便利").length,1)
+    assert.ok(first.every(item => !item.parentId || first.some(parent => parent.id===item.parentId)))
+    assert.equal(port.writes.filter(p=>p==="rules.json").length,0)
+    await repo.saveCategories(first.filter(c=>c.id!=="parking"))
+    assert.ok(!(await repo.loadCategories()).value.some(c=>c.id==="parking"))
   })
 
   it("replaces settings, icons and rules as whole files", async () => {

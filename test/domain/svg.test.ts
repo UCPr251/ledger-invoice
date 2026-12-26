@@ -2,6 +2,8 @@ import { DOMParser, XMLSerializer } from "@xmldom/xmldom"
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { classifyCategoryIcon, prepareCustomIcon, sanitizeSvg } from "../../src/domain/icons/svg.ts"
+import { builtinIconList } from "../../src/domain/icons/builtin-icons.ts"
+import { sampleCategories } from "../../src/storage/sample.ts"
 
 globalThis.DOMParser = DOMParser as unknown as typeof globalThis.DOMParser
 globalThis.XMLSerializer = XMLSerializer as unknown as typeof globalThis.XMLSerializer
@@ -10,6 +12,12 @@ const LEGAL = `<svg viewBox="0 0 24 24"><path d="M4 5h6"/></svg>`
 const DIRTY = `<svg xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24"><script>alert(1)</script><path onclick="alert(1)" href="https://evil.test/a" xlink:href="https://evil.test/b" d="M1 2h3"/><foreignObject width="10" height="10"><div>x</div></foreignObject><a href="https://evil.test/c"><circle cx="1" cy="1" r="1"/></a></svg>`
 
 describe("sanitizeSvg", () => {
+  it("gives all built-in categories a valid icon with a unique library name", () => {
+    const names = new Set(builtinIconList.map(item => item.name))
+    assert.equal(names.size,builtinIconList.length)
+    for (const icon of builtinIconList) assert.ok(sanitizeSvg(icon.svg).ok,icon.name)
+    for (const category of sampleCategories()) assert.ok(names.has(category.icon),category.name)
+  })
   it("drops script, event handlers, external links and foreignObject, and keeps a legal path", () => {
     const cleaned = sanitizeSvg(DIRTY)
     assert.equal(cleaned.ok, true)

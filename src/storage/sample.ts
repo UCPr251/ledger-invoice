@@ -1,4 +1,7 @@
 import type { Category, Rule } from "../domain/model.ts"
+import { extraCategories } from "./extra-categories.ts"
+
+export const DEFAULTS_VERSION = 3
 
 const legacyPatterns: Record<string, string> = {
   travel: "交通|客运|出租|打车",
@@ -29,6 +32,7 @@ export function sampleCategories(): Category[] {
     { id: "phone", parentId: null, name: "话费", icon: "phone", matchPattern: "电信服务|通信服务|通讯费|通信费|话费|手机套餐|移动通信|中国联通|中国电信|中国移动|中国联合网络通信", sort: 6 },
     { id: "post", parentId: null, name: "快递", icon: "post", matchPattern: "收派服务|快递|寄递服务|邮政服务|寄件费|顺丰速运|京东物流|邮寄费", sort: 7 },
     { id: "allowance", parentId: null, name: "差补", icon: "income", matchPattern: "差补|(?:差旅|出差|伙食)(?:补贴|补助|津贴)", sort: 8 },
+    ...extraCategories(),
   ]
 }
 
@@ -42,10 +46,11 @@ export function isLegacyRule(rule: Rule) {
 }
 
 /** 只更新旧版默认值，保留手动改过的名称、层级、图标、正则与所有历史关联。 */
-export function upgradeCategories(existing: Category[]): Category[] {
+export function upgradeCategories(existing: Category[], version = 1): Category[] {
   const defaults = sampleCategories()
   const previousNames: Record<string, string> = { rail: "火车票", phone: "通信费" }
   const result = existing.map(item => {
+    if (version >= 2) return item
     const next = defaults.find(category => category.id === item.id)
     if (!next || item.name !== (previousNames[item.id] ?? next.name)
       || item.matchPattern !== (legacyPatterns[item.id] ?? "")) return item
@@ -54,9 +59,12 @@ export function upgradeCategories(existing: Category[]): Category[] {
       parentId: item.id === "rail" && item.parentId === "travel" ? next.parentId : item.parentId,
     }
   })
-  const added = ["intercity","rail","flight","local","taxi","metro","hotel","phone","post","allowance"]
+  const added = new Set(extraCategories().map(c => c.id))
+  if (version < 2) {
+    for (const id of ["intercity","rail","flight","local","taxi","metro","hotel","phone","post","allowance"]) added.add(id)
+  }
   for (const item of defaults) {
-    if (!added.includes(item.id) || result.some(c => c.id === item.id)) continue
+    if (!added.has(item.id) || result.some(c => c.id === item.id)) continue
     if (item.parentId && !result.some(c => c.id === item.parentId)) continue
     if (result.some(c => c.name === item.name && c.parentId === item.parentId)) continue
     result.push(item)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue"
-import { builtinIconList } from "@/domain/icons/builtin-icons.ts"
+import { builtinSvg } from "@/domain/icons/builtin-icons.ts"
 import { classifyCategoryIcon, sanitizeSvg } from "@/domain/icons/svg.ts"
 
 const props = defineProps<{
@@ -8,17 +8,16 @@ const props = defineProps<{
   customIcons: readonly { name: string, svg: string }[]
 }>()
 
-const builtinSvg = new Map(builtinIconList.map((item) => [item.name, item.svg]))
 const fallbackSvg = builtinSvg.get("other") ?? ""
 
 const view = computed(() => {
+  const builtin = builtinSvg.get(props.icon)
+  if (builtin) return { glyph:"", svg:builtin, missing:false }
   const names = props.customIcons.map((item) => item.name)
   const kind = classifyCategoryIcon(props.icon, names)
   if (kind === "glyph") return { glyph: props.icon, svg: "", missing: false }
   if (kind === "named") {
-    const source = builtinSvg.get(props.icon)
-      ?? props.customIcons.find((item) => item.name === props.icon)?.svg
-      ?? ""
+    const source = props.customIcons.find((item) => item.name === props.icon)?.svg ?? ""
     const cleaned = sanitizeSvg(source)
     if (cleaned.ok) return { glyph: "", svg: cleaned.svg, missing: false }
     return { glyph: "", svg: fallbackSvg, missing: true }

@@ -108,6 +108,8 @@
   .node .mark, .icons button, .library button { color: var(--primary); }
   .icons, .library { display: grid; grid-template-columns: repeat(auto-fill,minmax(43px,1fr)); gap: 8px; }
   .icons button { padding: 4px; }
+  .icon-search { flex: none; }
+  .icons { max-height: 180px; flex: none; overflow: auto; padding: 3px; scrollbar-width: thin; }
   .library { grid-template-columns: repeat(auto-fill,minmax(100px,1fr)); }
   .library button { flex-direction: column; padding-block: 16px; }
   .library button:disabled { background: var(--canvas); opacity: 1; color: var(--ink); }

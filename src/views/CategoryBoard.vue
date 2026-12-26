@@ -13,11 +13,17 @@ const l = useLedger()
 const query = ref(""), error = ref(""), busy = ref(false), deleting = ref(false)
 const draft = ref<Category>()
 const existing = computed(() => draft.value && l.categoryMap.has(draft.value.id))
-const collapsed = ref(new Set<string>())
-const icons = computed(() => [...builtinIconList,...l.icons].map(i => i.name))
+const branches = computed(() => new Set(l.categories.map(c => c.parentId).filter((id): id is string => !!id)))
+const collapsed = ref(l.categories.length > 40 ? new Set(branches.value) : new Set<string>())
+const iconQuery = ref("")
+const icons = computed(() => {
+  const key = iconQuery.value.trim().toLowerCase()
+  const custom = l.icons.map(i => ({name:i.name,title:i.name}))
+  return [...custom,...builtinIconList].filter(i => (i.title+" "+i.name).toLowerCase().includes(key))
+})
 const tree = computed(() => {
   const term = query.value.trim().toLowerCase()
-  const parents = new Set(l.categories.map(c => c.parentId))
+  const parents = branches.value
   const placed = placeCategories(l.categories)
   const visible = new Set<string>()
   for (const {category} of placed) {
@@ -40,6 +46,7 @@ const tree = computed(() => {
 })
 function open(parentId: string | null, category?: Category) {
   error.value = ""
+  iconQuery.value = ""
   deleting.value = false
   const sort = Math.max(-1,...l.categories.filter(c => c.parentId === parentId).map(c => c.sort)) + 1
   draft.value = category ? {...category} : {id:crypto.randomUUID(),parentId,sort,name:"",icon:"",matchPattern:""}
@@ -62,7 +69,7 @@ async function persist(remove = false) {
       if (l.categories.some(cat => cat.id !== c.id && cat.parentId === c.parentId && cat.name === c.name)) throw new Error("此层级已有同名类别")
       if (!Number.isSafeInteger(c.sort)) throw new Error("请填写整数排序值")
       if (!isValidPattern(c.matchPattern)) throw new Error("正则表达式无效")
-      if (classifyCategoryIcon(c.icon,icons.value) === "missing") throw new Error("请选择已有图标或输入一个 emoji")
+      if (classifyCategoryIcon(c.icon,l.icons.map(item => item.name)) === "missing") throw new Error("请选择已有图标或输入一个 emoji")
       next = existing.value ? l.categories.map(cat => cat.id === c.id ? c : cat) : [...l.categories,c]
     }
     await l.repo.saveCategories(next)
@@ -81,6 +88,12 @@ async function persist(remove = false) {
       <label class="search"><Glyph name="search"/><input v-model="query" type="search" aria-label="搜索类别" placeholder="搜索类别"></label>
       <button class="primary" @click="open(null)"><Glyph name="plus"/>添加类别</button>
     </div>
+    <div v-if="!query && branches.size" class="line">
+      <small>{{ l.categories.length }} 个类别 · {{ branches.size }} 个含子类</small>
+      <button class="link" @click="collapsed = collapsed.size ? new Set() : new Set(branches)">
+        {{ collapsed.size ? '全部展开' : '全部折叠' }}
+      </button>
+    </div>
     <div>
       <div v-for="{category:c,depth,branch} in tree" :key="c.id" class="branch" :style="{paddingLeft:Math.min(6,depth)*14+'px'}">
         <button v-if="branch" class="bare square" :aria-label="collapsed.has(c.id)?'展开':'折叠'" :aria-expanded="!collapsed.has(c.id)"
@@ -96,9 +109,11 @@ async function persist(remove = false) {
     <small v-if="draft.parentId">上级类别 · {{ l.categoryMap.get(draft.parentId)?.name }}</small>
     <label class="field">名称<input v-model="draft.name" autofocus></label>
     <label class="field">图标<input v-model="draft.icon" placeholder="输入 emoji 或选择下方图标"></label>
+    <label class="search icon-search"><Glyph name="search"/><input v-model="iconQuery" type="search" aria-label="查找可选图标" placeholder="搜索图标，例如 停车、打印"></label>
     <div class="icons">
-      <button v-for="name in icons" :key="name" :aria-pressed="draft.icon === name" :title="name" :aria-label="name" @click="draft.icon = name"><IconMark :icon="name" :custom-icons="l.icons"/></button>
+      <button v-for="item in icons" :key="item.name" :aria-pressed="draft.icon === item.name" :title="item.title" :aria-label="item.title" @click="draft.icon = item.name"><IconMark :icon="item.name" :custom-icons="l.icons"/></button>
     </div>
+    <small v-if="!icons.length">没有匹配的图标</small>
     <label class="field">类别正则<input v-model="draft.matchPattern" placeholder="可选，例如 酒店|宾馆"></label>
     <label class="field">同级排序<input v-model.number="draft.sort" type="number" step="1"></label>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
