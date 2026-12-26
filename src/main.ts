@@ -1,6 +1,6 @@
 import { openTab, saveExportFile, type Plugin } from "siyuan"
 import { detectEnv } from "@/env"
-import { LedgerRepository } from "@/storage/repository.ts"
+import { BookLibrary } from "@/storage/books.ts"
 import { putBytes, SiyuanStorage } from "@/storage/siyuan.ts"
 import { mountLedger, refreshLedger, unmountAll, unmountLedger } from "@/app/mount.ts"
 
@@ -28,7 +28,7 @@ export function getPlugin(): Plugin {
 export function init(bound: Plugin) {
   bindPlugin(bound)
   bound.addIcons(`<symbol id="${MARK}" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" d="M4 6a3 3 0 0 1 3-3h11v5H6a2 2 0 0 1-2-2Zm0 0v12a3 3 0 0 0 3 3h13V8h-2m2 5h-5v4h5"/></symbol>`)
-  const repo = new LedgerRepository(new SiyuanStorage(bound))
+  const library = new BookLibrary(new SiyuanStorage(bound))
   const mobile = detectEnv().isMobile
   if (mobile) {
     bound.addDock({
@@ -44,7 +44,7 @@ export function init(bound: Plugin) {
         index: 0,
       },
       init() {
-        mountLedger(this.element, { mobile: true, repo, saveFile: exportMobile })
+        mountLedger(this.element, { mobile: true, library, saveFile: exportMobile })
       },
       update() {
         refreshLedger(this.element)
@@ -58,7 +58,7 @@ export function init(bound: Plugin) {
   bound.addTab({
     type: TAB_TYPE,
     init() {
-      mountLedger(this.element, { mobile, repo })
+      mountLedger(this.element, { mobile, library })
     },
     destroy() {
       unmountLedger(this.element)

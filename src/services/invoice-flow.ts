@@ -36,24 +36,24 @@ export interface ImportInvoiceResult {
   splitLines: SplitDraftLine[]
 }
 
-const pendingBytes = new Map<string, Uint8Array>()
+const pending = new WeakMap<LedgerRepository, Map<string, Uint8Array>>()
 
 export function invoiceBytes(repo: LedgerRepository, file: Pick<InvoiceMeta,"id"|"fileName"|"mime">) {
-  return pendingBytes.get(file.id) ?? repo.readInvoiceBytes(file.id, file.fileName, file.mime)
+  return pending.get(repo)?.get(file.id) ?? repo.readInvoiceBytes(file.id, file.fileName, file.mime)
 }
 
 /** 用户还没保存账单时丢弃暂存的原文件 */
-export function dropPendingInvoice(id: string) {
-  pendingBytes.delete(id)
+export function dropPendingInvoice(repo: LedgerRepository, id: string) {
+  pending.get(repo)?.delete(id)
 }
 
 /** 保存账单前才把原文件和元数据写入私有目录 */
 export async function storePendingInvoice(repo: LedgerRepository, invoice: InvoiceMeta): Promise<void> {
-  const bytes = pendingBytes.get(invoice.id)
+  const bytes = pending.get(repo)?.get(invoice.id)
   if (!bytes) return
   await repo.saveInvoiceBytes(invoice.id, invoice.fileName, invoice.mime, bytes)
   await repo.saveInvoice(invoice)
-  pendingBytes.delete(invoice.id)
+  dropPendingInvoice(repo, invoice.id)
 }
 
 function mimeFromName(name: string): string {
@@ -97,7 +97,10 @@ export async function importInvoiceFile(
     invoiceNumber: parsed.invoiceNumber,
     text,
   }
-  if (!existingId) pendingBytes.set(invoice.id, bytes)
+  if (!existingId) {
+    if (!pending.has(repo)) pending.set(repo,new Map())
+    pending.get(repo)!.set(invoice.id,bytes)
+  }
   const matched = text && !parsed.multiple ? matchText(text, rules, categories) : { categoryId: "" }
   const date = preferredInvoiceDate(parsed, preference)
   const amountYuan = parsed.totalFen === null ? "" : formatFen(parsed.totalFen)

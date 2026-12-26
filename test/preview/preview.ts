@@ -1,10 +1,11 @@
 import "@/styles/index.scss"
 import { mountLedger } from "@/app/mount.ts"
 import { currentMonthKey } from "@/domain/bills/dates.ts"
-import { LedgerRepository } from "@/storage/repository.ts"
+import { BookLibrary, DEFAULT_BOOK } from "@/storage/books.ts"
 import { MemoryStorage } from "@/storage/memory.ts"
 
-const repo = new LedgerRepository(new MemoryStorage())
+const library = new BookLibrary(new MemoryStorage())
+const repo = library.repository(DEFAULT_BOOK)
 const params = new URLSearchParams(location.search)
 if (params.has("dark")) document.documentElement.dataset.themeMode = "dark"
 if (!params.has("empty")) {
@@ -37,4 +38,4 @@ if (!params.has("empty")) {
   }
   await repo.setReimbursed(["inv1","inv4"], true)
 }
-mountLedger(document.querySelector("#preview")!, { mobile: params.has("mobile"), repo })
+mountLedger(document.querySelector("#preview")!, { mobile: params.has("mobile"), library })

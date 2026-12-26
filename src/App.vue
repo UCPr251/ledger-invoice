@@ -9,8 +9,9 @@ import ManageBoard from "@/views/ManageBoard.vue"
 import BillSheet from "@/components/BillSheet.vue"
 import Glyph from "@/components/Glyph.vue"
 
-const props = defineProps<{ mobile: boolean, repo: LedgerRepository, saveFile?: SaveFile }>()
-const l = createLedger(props.repo, props.saveFile)
+const props = defineProps<{ mobile: boolean, repo: LedgerRepository, bookName: string, saveFile?: SaveFile }>()
+const emit = defineEmits<{books: []}>()
+const l = createLedger(props.repo, () => props.bookName, props.saveFile)
 provide(ledgerKey, l)
 const pages = [
   { id: "month", label: "本月" }, { id: "bills", label: "账单" }, { id: "invoices", label: "发票" }, { id: "manage", label: "管理" },
@@ -27,7 +28,10 @@ defineExpose({
 <template>
   <div class="ledger" :class="{ 'is-mobile': mobile }">
     <header class="appbar">
-      <div class="brand"><span><Glyph name="book"/></span>账票本</div>
+      <button class="brand" :aria-label="'切换账本，当前为'+bookName" :title="bookName" aria-haspopup="dialog"
+        :disabled="l.importing || !!l.editor" @click="emit('books')">
+        <span><Glyph name="book"/></span><b>{{ bookName }}</b><Glyph name="down"/>
+      </button>
       <nav aria-label="账票本">
         <template v-for="item in pages" :key="item.id">
           <button v-if="item.id === 'invoices'" class="add-mobile" :disabled="!l.ready || !!l.error || l.importing" @click="l.edit()">
@@ -44,6 +48,7 @@ defineExpose({
         <button class="primary add-desktop" :disabled="!l.ready || !!l.error || l.importing" @click="l.edit()"><Glyph name="plus"/>记一笔</button>
       </div>
     </header>
+    <slot/>
     <main ref="scroll">
       <div class="wrap">
         <div v-if="l.error" class="error line" role="alert">{{ l.error }}<button @click="l.refresh">重试</button></div>

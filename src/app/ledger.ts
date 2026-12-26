@@ -18,7 +18,7 @@ export function message(e: unknown) {
   return e instanceof Error ? e.message : String((e as {msg?: string})?.msg || e)
 }
 
-export function createLedger(repo: LedgerRepository, saveFile?: SaveFile) {
+export function createLedger(repo: LedgerRepository, bookName: () => string, saveFile?: SaveFile) {
   const page = ref<Page>("month")
   const month = ref(currentMonthKey())
   const period = ref({ from: "", to: "" })
@@ -90,7 +90,7 @@ export function createLedger(repo: LedgerRepository, saveFile?: SaveFile) {
 
   function close() {
     const seed = editor.value?.seed
-    if (seed) dropPendingInvoice(seed.invoice.id)
+    if (seed) dropPendingInvoice(repo, seed.invoice.id)
     editor.value = null
   }
   function edit(bill?: Bill) {
@@ -129,11 +129,11 @@ export function createLedger(repo: LedgerRepository, saveFile?: SaveFile) {
     setTimeout(() => URL.revokeObjectURL(url), 60000)
   })
   return reactive({
-    repo: markRaw(repo), page, month, period, status, bills, categories, rules, icons, invoices, budget, ready, error,
+    repo: markRaw(repo), bookName: computed(bookName), page, month, period, status, bills, categories, rules, icons, invoices, budget, ready, error,
     editor, invoiceDate, importing, toast, notify, navigate, refresh, refreshLocal, close, edit, recognize, saved, download,
     categoryMap: computed(() => new Map(categories.value.map(item => [item.id, item]))),
     invoiceMap: computed(() => new Map(invoices.value.map(item => [item.id, item]))),
-    dispose() { close(); clearTimeout(timer) },
+    dispose() { ++sequence; close(); clearTimeout(timer) },
   })
 }
 

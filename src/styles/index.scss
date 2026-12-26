@@ -1,6 +1,7 @@
 @use "overview";
 @use "records";
 @use "picker";
+@use "books";
 @use "compact";
 
 .ledger-invoice-dock { height: 100%; min-height: 0; overflow: hidden; }

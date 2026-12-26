@@ -51,7 +51,7 @@ const quick = computed(() => {
   return [...ids].map(key => l.categoryMap.get(key)).filter(c => !!c).slice(0,5)
 })
 function detach() {
-  if (attached.value) dropPendingInvoice(attached.value.invoice.id)
+  if (attached.value) dropPendingInvoice(l.repo, attached.value.invoice.id)
   attached.value = undefined
   draftStatus.value = undefined
   invoiceId.value = ""

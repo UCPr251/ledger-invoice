@@ -1,0 +1,32 @@
+.ledger-invoice-host .ledger {
+  .appbar button.brand {
+    border: none; padding: 4px 7px 4px 0; max-width: min(27cqw,260px); gap: 9px;
+    b { overflow: hidden; text-overflow: ellipsis; }
+    span { flex-shrink: 0; }
+    > .li-glyph { width: 16px; color: var(--muted); }
+  }
+  .book-list { display: grid; gap: 6px; }
+  .book-item {
+    display: flex; align-items: center; gap: 5px; padding-right: 8px;
+    border: 1px solid var(--line); border-radius: 12px;
+    &.selected { background: var(--hover); border-color: var(--primary); }
+    .book-choice {
+      flex: 1; gap: 12px; background: transparent; border: none; padding: 12px;
+      text-align: left; white-space: normal; overflow-wrap: anywhere;
+    }
+    .square { color: var(--muted); }
+    .book-symbol {
+      display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; flex: none;
+      background: var(--tint); color: var(--primary);
+      &[data-tone="1"] { background: #e6edff; color: #4069bc; }
+      &[data-tone="2"] { background: #ffeccc; color: #a55916; }
+      &[data-tone="3"] { background: #f0e9ff; color: #7851b2; }
+      .li-glyph { width: 21px; height: 21px; }
+    }
+    .current-book { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; flex: none; color: var(--primary); }
+  }
+  .book-add { width: 100%; }
+}
+@container ledger (max-width: 760px) {
+  .ledger-invoice-host .ledger .appbar button.brand { max-width: calc(100% - 129px); gap: 7px; }
+}

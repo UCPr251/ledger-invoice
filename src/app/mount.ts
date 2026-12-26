@@ -1,7 +1,7 @@
 import { createApp, markRaw, type App as VueApp } from "vue"
-import App from "@/App.vue"
+import Workspace from "./Workspace.vue"
 import type { SaveFile } from "./ledger.ts"
-import type { LedgerRepository } from "@/storage/repository.ts"
+import type { BookLibrary } from "@/storage/books.ts"
 
 interface Mounted {
   app: VueApp
@@ -12,16 +12,16 @@ interface Mounted {
 const mounted = new Map<Element, Mounted>()
 
 /** 同一个容器只留一个实例，重复 init 时先卸掉上一次 */
-export function mountLedger(element: Element, props: { mobile: boolean, repo: LedgerRepository, saveFile?: SaveFile }) {
+export function mountLedger(element: Element, props: { mobile: boolean, library: BookLibrary, saveFile?: SaveFile }) {
   unmountLedger(element)
   const host = document.createElement("div")
   host.className = "ledger-invoice-host"
   if (props.mobile) element.classList.add("ledger-invoice-dock")
   element.replaceChildren(host)
-  const app = createApp(App, {
+  const app = createApp(Workspace, {
     mobile: props.mobile,
     saveFile: props.saveFile,
-    repo: markRaw(props.repo),
+    library: markRaw(props.library),
   })
   const instance = app.mount(host) as unknown as { refresh: () => void }
   mounted.set(element, { app, host, refresh: instance.refresh })
