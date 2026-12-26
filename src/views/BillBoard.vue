@@ -225,6 +225,7 @@ function onSaved() {
       <p v-if="ready && bills.length === 0" class="muted">没有符合条件的账单</p>
     </div>
     <div v-if="mobile" class="thumb">
+      <button type="button" class="b3-button b3-button--outline" @click="openInvoiceImport">挂票记账</button>
       <button type="button" class="b3-button" @click="openCreate">记一笔</button>
     </div>
     <BillSheet

@@ -5,7 +5,7 @@ import { MoneyError, formatFen, parseYuanToFen } from "@/domain/money/money.ts"
 import type { Bill, BillType, Category, CustomIcon, InvoiceMeta } from "@/domain/model.ts"
 import { localToday } from "@/domain/bills/dates.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
-import { storePendingInvoice, type InvoicePrefill } from "@/services/invoice-flow.ts"
+import { dropPendingInvoice, importInvoiceFile, storePendingInvoice, type InvoicePrefill } from "@/services/invoice-flow.ts"
 
 const props = defineProps<{
   open: boolean
@@ -28,24 +28,45 @@ const emit = defineEmits<{
   openBill: [billId: string]
 }>()
 
+interface ShownInvoice {
+  id: string
+  fileName: string
+}
+
 const type = ref<BillType>("expense")
 const amountYuan = ref("")
 const date = ref(localToday())
 const categoryId = ref("")
 const remark = ref("")
 const invoiceIds = ref<string[]>([])
+const shownInvoices = ref<ShownInvoice[]>([])
 const error = ref("")
 const busy = ref(false)
 const categoryTouched = ref(false)
+const invoiceTouched = ref(false)
+const localPending = ref<InvoiceMeta | null>(null)
+const localDuplicateBills = ref<Bill[]>([])
+const localDuplicateInLibrary = ref(false)
+const fileInput = ref<HTMLInputElement | null>(null)
+let shownSeq = 0
 
 const categoryOptions = computed(() => placeCategories(props.categories))
+const duplicateBillsShown = computed(() => invoiceTouched.value ? localDuplicateBills.value : (props.duplicateBills ?? []))
+const duplicateInLibraryShown = computed(() => invoiceTouched.value ? localDuplicateInLibrary.value : !!props.duplicateInLibrary)
 
 watch(
   () => [props.open, props.bill, props.prefill] as const,
   ([open, bill, prefill]) => {
-    if (!open) return
+    if (!open) {
+      dropLocalPending()
+      return
+    }
     error.value = ""
     categoryTouched.value = false
+    invoiceTouched.value = false
+    dropLocalPending()
+    localDuplicateBills.value = []
+    localDuplicateInLibrary.value = false
     if (bill) {
       type.value = bill.type
       amountYuan.value = formatFen(bill.amountFen)
@@ -53,6 +74,7 @@ watch(
       categoryId.value = bill.categoryId
       remark.value = bill.remark
       invoiceIds.value = [...bill.invoiceIds]
+      seedShown(invoiceIds.value)
       return
     }
     type.value = "expense"
@@ -63,6 +85,7 @@ watch(
       remark.value = prefill.remark
       invoiceIds.value = prefill.invoiceId ? [prefill.invoiceId] : []
       categoryTouched.value = prefill.categorySource === "manual"
+      seedShown(invoiceIds.value)
       return
     }
     amountYuan.value = ""
@@ -70,9 +93,83 @@ watch(
     categoryId.value = ""
     remark.value = ""
     invoiceIds.value = []
+    shownInvoices.value = []
   },
   { immediate: true },
 )
+
+function seedShown(ids: readonly string[]) {
+  shownInvoices.value = ids.map((id) => {
+    const pending = props.pendingInvoice?.id === id ? props.pendingInvoice : null
+    return { id, fileName: pending?.fileName ?? "正在读取" }
+  })
+  void loadShown(ids)
+}
+
+function dropLocalPending() {
+  if (!localPending.value) return
+  dropPendingInvoice(localPending.value.id)
+  localPending.value = null
+}
+
+async function loadShown(ids: readonly string[]) {
+  const seq = ++shownSeq
+  const next: ShownInvoice[] = []
+  for (const id of ids) {
+    const pending = localPending.value?.id === id
+      ? localPending.value
+      : props.pendingInvoice?.id === id
+        ? props.pendingInvoice
+        : null
+    if (pending) {
+      next.push({ id, fileName: pending.fileName })
+      continue
+    }
+    const loaded = await props.repo.loadInvoice(id)
+    if (seq !== shownSeq) return
+    next.push({ id, fileName: loaded.value?.fileName || "发票文件缺失" })
+  }
+  if (seq === shownSeq) shownInvoices.value = next
+}
+
+function openInvoicePicker() {
+  fileInput.value?.click()
+}
+
+/** 面板里换发票只替换附件，不改金额、日期、类别和备注 */
+async function onInvoiceFile(event: Event) {
+  const target = event.target as HTMLInputElement
+  const file = target.files?.[0]
+  target.value = ""
+  if (!file) return
+  error.value = ""
+  busy.value = true
+  try {
+    const result = await importInvoiceFile(props.repo, file, props.categories, [])
+    if (localPending.value && localPending.value.id !== result.invoice.id) {
+      dropPendingInvoice(localPending.value.id)
+    }
+    localPending.value = result.invoice
+    invoiceIds.value = [result.invoice.id]
+    shownInvoices.value = [{ id: result.invoice.id, fileName: result.invoice.fileName }]
+    localDuplicateBills.value = result.duplicateBills
+    localDuplicateInLibrary.value = result.duplicateInLibrary
+    invoiceTouched.value = true
+  } catch (caught) {
+    error.value = caught instanceof Error ? caught.message : String(caught)
+  } finally {
+    busy.value = false
+  }
+}
+
+function clearInvoices() {
+  dropLocalPending()
+  invoiceIds.value = []
+  shownInvoices.value = []
+  localDuplicateBills.value = []
+  localDuplicateInLibrary.value = false
+  invoiceTouched.value = true
+}
 
 function onCategoryChange() {
   categoryTouched.value = true
@@ -106,10 +203,17 @@ async function save() {
   }
   busy.value = true
   try {
-    if (props.pendingInvoice && invoiceIds.value.includes(props.pendingInvoice.id)) {
-      await storePendingInvoice(props.repo, props.pendingInvoice)
+    const pending = invoiceTouched.value ? localPending.value : props.pendingInvoice
+    if (pending && invoiceIds.value.includes(pending.id)) {
+      await storePendingInvoice(props.repo, pending)
+      if (localPending.value?.id === pending.id) localPending.value = null
     }
     await props.repo.saveBill(next)
+    if (base) {
+      for (const id of base.invoiceIds) {
+        if (!next.invoiceIds.includes(id)) await props.repo.releaseInvoice(id)
+      }
+    }
     emit("saved")
     emit("close")
   } catch (caught) {
@@ -174,19 +278,40 @@ async function remove() {
           <span>备注</span>
           <input v-model="remark" class="b3-text-field" type="text" autocomplete="off">
         </label>
-        <div v-if="invoiceIds.length > 0" class="field">
-          <span>已挂发票</span>
-          <ul class="invoice-ids">
-            <li v-for="id in invoiceIds" :key="id">{{ id }}</li>
+        <div class="field">
+          <span>发票</span>
+          <p v-if="shownInvoices.length === 0" class="muted">未选择发票</p>
+          <ul v-else class="invoice-ids">
+            <li v-for="item in shownInvoices" :key="item.id" class="invoice-file">{{ item.fileName }}</li>
           </ul>
+          <div class="inline-actions">
+            <button type="button" class="b3-button b3-button--outline" :disabled="busy" @click="openInvoicePicker">
+              {{ invoiceIds.length > 0 ? "更换发票" : "选择发票" }}
+            </button>
+            <button
+              v-if="invoiceIds.length > 0"
+              type="button"
+              class="b3-button b3-button--outline"
+              :disabled="busy"
+              @click="clearInvoices"
+            >移除发票</button>
+          </div>
+          <input
+            ref="fileInput"
+            type="file"
+            accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+            hidden
+            @change="onInvoiceFile"
+          >
+          <p class="muted">在这里选择或更换发票不会自动填写金额，只有挂票记账会识别</p>
         </div>
-        <p v-if="duplicateInLibrary && (!duplicateBills || duplicateBills.length === 0)" class="warn">
+        <p v-if="duplicateInLibraryShown && duplicateBillsShown.length === 0" class="warn">
           该发票文件已在库中，仍可保存
         </p>
-        <div v-if="duplicateBills && duplicateBills.length > 0" class="dup-note">
+        <div v-if="duplicateBillsShown.length > 0" class="dup-note">
           <p class="warn">该发票已入账，仍可保存</p>
           <ul class="dup-list">
-            <li v-for="item in duplicateBills" :key="item.id">
+            <li v-for="item in duplicateBillsShown" :key="item.id">
               <button type="button" class="linkish" @click="emit('openBill', item.id)">
                 {{ item.date }} · {{ formatFen(item.amountFen) }} 元
               </button>
@@ -197,7 +322,7 @@ async function remove() {
       </div>
       <footer class="bill-sheet__foot">
         <button
-          v-if="canSplit && !bill"
+          v-if="canSplit && !bill && !invoiceTouched"
           type="button"
           class="b3-button b3-button--outline"
           :disabled="busy"

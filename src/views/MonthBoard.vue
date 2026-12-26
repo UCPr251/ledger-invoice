@@ -166,16 +166,21 @@ async function saveBudget() {
             <dd>{{ formatFen(overFen) }} 元</dd>
           </div>
         </dl>
-        <p v-if="budgetFen === null" class="budget-cta">
-          <button type="button" class="b3-button b3-button--outline" @click="openBudget">设置每月预算</button>
+        <p v-if="!showBudgetForm" class="budget-cta">
+          <button type="button" class="b3-button b3-button--outline" @click="openBudget">
+            {{ budgetFen === null ? "设置每月预算" : "修改每月预算" }}
+          </button>
         </p>
-        <div v-else-if="showBudgetForm" class="budget-form">
+        <div v-if="showBudgetForm" class="budget-form">
           <label class="field">
             <span>每月预算（元）</span>
             <input v-model="budgetDraft" class="b3-text-field" type="text" inputmode="decimal">
           </label>
           <p v-if="budgetError" class="error">{{ budgetError }}</p>
-          <button type="button" class="b3-button" @click="saveBudget">保存预算</button>
+          <div class="inline-actions">
+            <button type="button" class="b3-button b3-button--outline" @click="showBudgetForm = false">取消</button>
+            <button type="button" class="b3-button" @click="saveBudget">保存预算</button>
+          </div>
         </div>
         <BudgetProgressChart :expense-fen="expenseFen" :budget-fen="budgetFen" />
         <CategoryPieChart :categories="categories" :self-expense="selfExpense" />

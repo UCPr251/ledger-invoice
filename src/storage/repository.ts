@@ -216,7 +216,7 @@ export class LedgerRepository {
     }
     if (!removed) return
     for (const invoiceId of removed.invoiceIds) {
-      await this.purgeInvoiceIfUnreferenced(invoiceId)
+      await this.releaseInvoice(invoiceId)
     }
   }
 
@@ -365,7 +365,8 @@ export class LedgerRepository {
     await this.port.write(INVOICE_INDEX_FILE, { version: 1, invoices: rows })
   }
 
-  private async purgeInvoiceIfUnreferenced(invoiceId: string): Promise<void> {
+  /** 没有账单再引用这张发票时，删掉元数据和原文件 */
+  async releaseInvoice(invoiceId: string): Promise<void> {
     if (!invoiceId) return
     const refs = await this.billsReferencingInvoice(invoiceId)
     if (refs.length > 0) return
