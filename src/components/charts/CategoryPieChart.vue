@@ -1,115 +1,35 @@
 <script setup lang="ts">
-import { computed, ref } from "vue"
-import { placeCategories } from "@/domain/categories/match.ts"
-import { formatFen } from "@/domain/money/money.ts"
-import type { Category } from "@/domain/model.ts"
-import { rollupExpenseFen } from "@/domain/bills/rollup.ts"
-
-const props = defineProps<{
-  categories: readonly Category[]
-  selfExpense: ReadonlyMap<string, number>
-}>()
-
-const drillId = ref<string | null>(null)
-
-const rolled = computed(() => rollupExpenseFen(props.categories, props.selfExpense))
-
-const roots = computed(() => {
-  const ids = new Set(props.categories.map((item) => item.id))
-  return placeCategories(props.categories).filter((item) => {
-    const parent = item.category.parentId
-    return !parent || !ids.has(parent)
-  })
-})
-
+import { computed } from "vue"
+import type { BillSummary } from "@/domain/bills/query.ts"
+import { money, useLedger } from "@/app/ledger.ts"
+const l = useLedger()
+const props = defineProps<{ items: BillSummary["byCategory"], total: number }>()
+const colors = ["#189978","#6087e1","#edaf52","#9879d8","#e27c71","#56b8c7","#b2bc7c","#8c97ab"]
 const slices = computed(() => {
-  const parent = drillId.value
-  const items = parent
-    ? props.categories
-      .filter((item) => item.parentId === parent)
-      .map((item) => ({ id: item.id, name: item.name, fen: rolled.value.get(item.id) ?? 0 }))
-    : roots.value.map((item) => ({
-      id: item.category.id,
-      name: item.category.name,
-      fen: rolled.value.get(item.category.id) ?? 0,
-    }))
-  const positive = items.filter((item) => item.fen > 0)
-  const total = positive.reduce((sum, item) => sum + item.fen, 0)
-  if (total === 0) return { total: 0, arcs: [] as { id: string, name: string, fen: number, path: string, mid: number }[] }
-  let angle = -Math.PI / 2
-  const arcs = positive.map((item, index) => {
-    const span = (item.fen / total) * Math.PI * 2
+  let angle = 0
+  return props.items.filter(item => item.expenseFen).sort((a,b) => b.expenseFen - a.expenseFen).map((item,i) => {
+    const share = item.expenseFen / props.total * 100
+    const color = colors[i%colors.length]
     const start = angle
-    const end = angle + span
-    angle = end
-    return {
-      ...item,
-      path: ringArc(start, end),
-      tone: index % 4,
-      mid: (start + end) / 2,
-    }
+    angle += share
+    return { id: item.categoryId, amount: money(item.expenseFen), name: l.categoryMap.get(item.categoryId)?.name || "未分类",
+      color, percent: Number(share.toFixed(1))+"%", stop: color+" "+start+"% "+angle+"%" }
   })
-  return { total, arcs }
 })
-
-const childMap = computed(() => {
-  const map = new Map<string, boolean>()
-  for (const category of props.categories) {
-    if (!category.parentId) continue
-    map.set(category.parentId, true)
-  }
-  return map
-})
-
-function ringArc(start: number, end: number): string {
-  const r = 48
-  const cx = 56
-  const cy = 56
-  const x1 = cx + r * Math.cos(start)
-  const y1 = cy + r * Math.sin(start)
-  const x2 = cx + r * Math.cos(end)
-  const y2 = cy + r * Math.sin(end)
-  const large = end - start > Math.PI ? 1 : 0
-  return `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2} Z`
-}
-
-function onSlice(id: string) {
-  if (childMap.value.get(id)) drillId.value = id
-}
-
-function toTop() {
-  drillId.value = null
-}
-
 </script>
-
 <template>
-  <section class="chart-card">
-    <header class="chart-card__head">
-      <h3 class="chart-card__title">支出构成</h3>
-      <button v-if="drillId" type="button" class="nav__item" @click="toTop">返回顶层</button>
-    </header>
-    <p v-if="slices.total === 0" class="muted">本期无支出</p>
-    <div v-else class="pie-wrap">
-      <svg class="pie" viewBox="0 0 112 112" role="img" aria-label="类别支出构成">
-        <path
-          v-for="arc in slices.arcs"
-          :key="arc.id"
-          :d="arc.path"
-          :class="['pie__slice', `pie__slice--${arc.tone}`]"
-          tabindex="0"
-          @click="onSlice(arc.id)"
-          @keydown.enter="onSlice(arc.id)"
-        />
-      </svg>
-      <ul class="pie-legend">
-        <li v-for="arc in slices.arcs" :key="arc.id">
-          <button type="button" class="pie-legend__btn" @click="onSlice(arc.id)">
-            <span>{{ arc.name }}</span>
-            <span>{{ formatFen(arc.fen) }}</span>
-          </button>
-        </li>
-      </ul>
+  <section class="card pie">
+    <header class="line"><h2>支出构成</h2><small>{{ slices.length }} 个类别</small></header>
+    <div class="pie-body">
+      <div class="ring" :style="{background: total ? 'conic-gradient('+slices.map(s => s.stop).join(',')+')' : 'var(--line)'}">
+        <div><small>总支出</small><b>{{ money(total) }}</b></div>
+      </div>
+      <div v-if="total" class="pie-list">
+        <div v-for="s in slices" :key="s.id" :title="s.name+' '+s.amount">
+          <i class="dot" :style="{background:s.color}"/><span>{{ s.name }}</span><b>{{ s.amount }}</b><small>{{ s.percent }}</small>
+        </div>
+      </div>
+      <small v-else>暂无支出记录</small>
     </div>
   </section>
 </template>

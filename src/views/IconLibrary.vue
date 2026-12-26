@@ -1,231 +1,77 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue"
-import { builtinIconList } from "@/domain/icons/builtin-icons.ts"
-import type { Category, CustomIcon } from "@/domain/model.ts"
+import { computed, ref } from "vue"
+import { message, useLedger } from "@/app/ledger.ts"
 import { prepareCustomIcon, sanitizeSvg } from "@/domain/icons/svg.ts"
-import type { LedgerRepository } from "@/storage/repository.ts"
+import { builtinIconList } from "@/domain/icons/builtin-icons.ts"
+import type { CustomIcon } from "@/domain/model.ts"
 import IconMark from "@/components/IconMark.vue"
-
-interface IconDraft {
-  key: string
-  originalName: string
-  name: string
-  svg: string
-  error: string
-  confirming: boolean
+import Sheet from "@/components/Sheet.vue"
+import Glyph from "@/components/Glyph.vue"
+const l = useLedger()
+const query = ref(""), error = ref(""), busy = ref(false), deleting = ref(false)
+const original = ref(""), draft = ref<CustomIcon>()
+const preview = computed(() => sanitizeSvg(draft.value?.svg || ""))
+const filtered = computed(() => [...l.icons.map(i => ({...i,title:""})), ...builtinIconList]
+  .filter(i => (i.name+i.title).toLowerCase().includes(query.value.trim().toLowerCase())))
+function edit(icon?: CustomIcon) {
+  error.value = ""
+  deleting.value = false
+  original.value = icon?.name || ""
+  draft.value = icon ? {name:icon.name,svg:icon.svg} : {name:"",svg:""}
 }
-
-const props = defineProps<{
-  repo: LedgerRepository
-  mobile: boolean
-}>()
-
-const icons = ref<CustomIcon[]>([])
-const categories = ref<Category[]>([])
-const drafts = ref<IconDraft[]>([])
-const createName = ref("")
-const createSvg = ref("")
-const createError = ref("")
-const loadError = ref("")
-const createForm = ref<HTMLElement | null>(null)
-const createNameInput = ref<HTMLInputElement | null>(null)
-
-onMounted(() => {
-  void load()
-})
-
-async function load() {
-  loadError.value = ""
+async function persist(remove = false) {
+  if (busy.value || !draft.value) return
+  busy.value = true
+  const next = l.icons.filter(i => i.name !== original.value)
+  const used = !!original.value && l.categories.some(c => c.icon === original.value)
   try {
-    const [loadedIcons, loadedCategories] = await Promise.all([
-      props.repo.loadIcons(),
-      props.repo.loadCategories(),
-    ])
-    icons.value = loadedIcons.value
-    categories.value = loadedCategories.value
-    drafts.value = loadedIcons.value.map((icon) => ({
-      key: crypto.randomUUID(),
-      originalName: icon.name,
-      name: icon.name,
-      svg: icon.svg,
-      error: "",
-      confirming: false,
-    }))
-  } catch (caught) {
-    loadError.value = errorText(caught)
-  }
-}
-
-/** 清洗或重名失败时停在这里，不写 icons.json；改名成功后再改类别里的旧名 */
-async function saveDraft(draft: IconDraft) {
-  draft.error = ""
-  draft.confirming = false
-  const others = icons.value.filter((item) => item.name !== draft.originalName).map((item) => item.name)
-  const prepared = prepareCustomIcon(draft.name, draft.svg, others)
-  if (!prepared.ok) {
-    draft.error = prepared.reason
-    return
-  }
-  const previousIcons = icons.value.map((item) => ({ ...item }))
-  const nextIcons = icons.value.map((item) => item.name === draft.originalName ? prepared.icon : item)
-  try {
-    await props.repo.saveIcons(nextIcons)
-  } catch (caught) {
-    draft.error = errorText(caught)
-    return
-  }
-  icons.value = nextIcons
-  const from = draft.originalName
-  const to = prepared.icon.name
-  draft.originalName = to
-  draft.name = to
-  draft.svg = prepared.icon.svg
-  if (!from || from === to) return
-  const nextCategories = categories.value.map((category) =>
-    category.icon === from ? { ...category, icon: to } : category)
-  const changed = nextCategories.some((category, index) => category !== categories.value[index])
-  if (!changed) return
-  try {
-    await props.repo.saveCategories(nextCategories)
-    categories.value = nextCategories
-  } catch (caught) {
-    draft.error = errorText(caught)
-    try {
-      await props.repo.saveIcons(previousIcons)
-      icons.value = previousIcons
-      draft.originalName = from
-      draft.name = from
-    } catch (restoreCaught) {
-      draft.error = `${errorText(caught)} ${errorText(restoreCaught)}`
+    if (remove && used) throw new Error("类别仍在使用此图标，请先更换")
+    if (!remove) {
+      const result = prepareCustomIcon(draft.value.name,draft.value.svg,next.map(i => i.name))
+      if (!result.ok) throw new Error(result.reason)
+      next.push(result.icon)
     }
-  }
-}
-
-/** 删除后不改类别字段，界面只把找不到的名称标成缺失 */
-async function removeDraft(draft: IconDraft) {
-  draft.error = ""
-  if (!draft.confirming) {
-    draft.confirming = true
-    return
-  }
-  const next = icons.value.filter((item) => item.name !== draft.originalName)
-  try {
-    await props.repo.saveIcons(next)
-  } catch (caught) {
-    draft.error = errorText(caught)
-    return
-  }
-  icons.value = next
-  drafts.value = drafts.value.filter((item) => item.key !== draft.key)
-}
-
-async function createIcon() {
-  createError.value = ""
-  const prepared = prepareCustomIcon(createName.value, createSvg.value, icons.value.map((item) => item.name))
-  if (!prepared.ok) {
-    createError.value = prepared.reason
-    return
-  }
-  const next = [...icons.value, prepared.icon]
-  try {
-    await props.repo.saveIcons(next)
-  } catch (caught) {
-    createError.value = errorText(caught)
-    return
-  }
-  icons.value = next
-  drafts.value = [...drafts.value, {
-    key: crypto.randomUUID(),
-    originalName: prepared.icon.name,
-    name: prepared.icon.name,
-    svg: prepared.icon.svg,
-    error: "",
-    confirming: false,
-  }]
-  createName.value = ""
-  createSvg.value = ""
-}
-
-function focusCreate() {
-  createForm.value?.scrollIntoView({ block: "nearest" })
-  createNameInput.value?.focus()
-}
-
-function cleanedSvg(source: string): string {
-  const cleaned = sanitizeSvg(source)
-  return cleaned.ok ? cleaned.svg : ""
-}
-
-function cleanReason(source: string): string {
-  if (!source.trim()) return ""
-  const cleaned = sanitizeSvg(source)
-  return cleaned.ok ? "" : cleaned.reason
-}
-
-function errorText(caught: unknown): string {
-  return caught instanceof Error ? caught.message : String(caught)
+    await l.repo.saveIcons(next)
+    const name = draft.value.name.trim()
+    if (used && original.value !== name) {
+      try {
+        await l.repo.saveCategories(l.categories.map(c => c.icon === original.value ? {...c,icon:name} : c))
+      } catch (e) {
+        await l.repo.saveIcons(l.icons)
+        throw e
+      }
+    }
+    draft.value = undefined
+    query.value = ""
+    await l.refreshLocal()
+    l.notify("图标库已更新")
+  } catch (e) { error.value = message(e) }
+  finally { busy.value = false }
 }
 </script>
-
 <template>
-  <section class="board">
-    <div class="board__scroll">
-      <header class="pane__bar">
-        <h1>图标</h1>
-      </header>
-      <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
-      <h2>内置</h2>
-      <ul class="icon-grid">
-        <li v-for="item in builtinIconList" :key="item.name" class="icon-card">
-          <IconMark :icon="item.name" :custom-icons="[]" />
-          <span>{{ item.title }}</span>
-          <span class="muted">{{ item.name }}</span>
-        </li>
-      </ul>
-      <h2>自定义</h2>
-      <ul class="icon-edits">
-        <li v-for="draft in drafts" :key="draft.key" class="icon-edit">
-          <form @submit.prevent="saveDraft(draft)">
-            <div class="icon-edit__preview">
-              <span v-if="cleanedSvg(draft.svg)" class="mark__svg" v-html="cleanedSvg(draft.svg)" />
-              <IconMark v-else icon="" :custom-icons="[]" />
-            </div>
-            <label class="field">
-              名称
-              <input v-model="draft.name" class="b3-text-field" required />
-            </label>
-            <label class="field">
-              源码
-              <textarea v-model="draft.svg" class="b3-text-field source" rows="5" spellcheck="false" />
-            </label>
-            <p v-if="cleanReason(draft.svg)" class="error">{{ cleanReason(draft.svg) }}</p>
-            <p v-if="draft.error" class="error" role="alert">{{ draft.error }}</p>
-            <div class="editor__actions">
-              <button type="submit" class="b3-button">保存</button>
-              <button type="button" class="b3-button b3-button--remove" @click="removeDraft(draft)">{{ draft.confirming ? "确认删除" : "删除" }}</button>
-              <button v-if="draft.confirming" type="button" class="b3-button b3-button--cancel" @click="draft.confirming = false">取消</button>
-            </div>
-          </form>
-        </li>
-      </ul>
-      <form ref="createForm" class="icon-edit" @submit.prevent="createIcon">
-        <h2>新增</h2>
-        <label class="field">
-          名称
-          <input ref="createNameInput" v-model="createName" class="b3-text-field" required />
-        </label>
-        <label class="field">
-          源码
-          <textarea v-model="createSvg" class="b3-text-field source" rows="5" spellcheck="false" />
-        </label>
-        <p v-if="cleanReason(createSvg)" class="error">{{ cleanReason(createSvg) }}</p>
-        <div v-if="cleanedSvg(createSvg)" class="mark__svg" v-html="cleanedSvg(createSvg)" />
-        <p v-if="createError" class="error" role="alert">{{ createError }}</p>
-        <button type="submit" class="b3-button">保存新图标</button>
-      </form>
+  <section class="card stack">
+    <div class="line">
+      <label class="search"><Glyph name="search"/><input v-model="query" type="search" aria-label="搜索图标" placeholder="搜索图标"></label>
+      <button class="primary" @click="edit()"><Glyph name="plus"/>新增图标</button>
     </div>
-    <div v-if="mobile" class="thumb">
-      <button type="button" class="b3-button" @click="focusCreate">新增图标</button>
+    <small>点击自定义图标即可编辑。内置图标只读。</small>
+    <div class="library">
+      <button v-for="item in filtered" :key="item.name" :disabled="!!item.title" @click="edit(item)">
+        <IconMark :icon="item.name" :custom-icons="l.icons"/>
+        <b>{{ item.title || item.name }}</b><small>{{ item.title ? item.name : '编辑' }}</small>
+      </button>
     </div>
+    <small v-if="!filtered.length">没有匹配的图标</small>
   </section>
+  <Sheet v-if="draft" :title="original ? '编辑图标' : '新增图标'" :busy="busy" @close="draft = undefined">
+    <label class="field">名称<input v-model="draft.name" autofocus></label>
+    <label class="field">SVG 源码<textarea v-model="draft.svg" placeholder="粘贴带 viewBox 的 SVG" rows="6" spellcheck="false"/></label>
+    <span v-if="preview.ok" class="mark__svg" v-html="preview.svg"/>
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <template #footer>
+      <button v-if="original" :disabled="busy" class="bare danger" @click="deleting ? persist(true) : deleting = true">{{ deleting ? '确认删除' : '删除' }}</button>
+      <button class="primary" :disabled="busy" @click="persist()">保存图标</button>
+    </template>
+  </Sheet>
 </template>

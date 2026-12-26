@@ -1,8 +1,8 @@
 import { sha256Hex } from "@/domain/invoices/hash.ts"
-import { parseInvoiceText, splitInvoiceLines } from "@/domain/invoices/invoice-parse.ts"
+import { parseInvoiceText, preferredInvoiceDate, splitInvoiceLines, type InvoiceActivity } from "@/domain/invoices/invoice-parse.ts"
 import { matchText } from "@/domain/categories/match.ts"
-import { addFen, formatFen, parseYuanToFen } from "@/domain/money/money.ts"
-import type { Bill, Category, InvoiceMeta, Rule } from "@/domain/model.ts"
+import { formatFen } from "@/domain/money/money.ts"
+import type { Bill, Category, InvoiceMeta, Rule, InvoiceDatePreference } from "@/domain/model.ts"
 import { extractPdfText } from "@/domain/invoices/pdf-text.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
 
@@ -11,6 +11,10 @@ const ACCEPT = new Set(["application/pdf", "image/png", "image/jpeg"])
 export interface InvoicePrefill {
   amountYuan: string
   date: string
+  issueDate: string
+  activity?: InvoiceActivity
+  railFare?: boolean
+  multiple?: boolean
   categoryId: string
   categorySource: "auto" | "manual"
   remark: string
@@ -28,13 +32,15 @@ export interface SplitDraftLine {
 export interface ImportInvoiceResult {
   invoice: InvoiceMeta
   prefill: InvoicePrefill
-  duplicateInLibrary: boolean
   duplicateBills: Bill[]
   splitLines: SplitDraftLine[]
-  splitSumWarning: string
 }
 
 const pendingBytes = new Map<string, Uint8Array>()
+
+export function invoiceBytes(repo: LedgerRepository, file: Pick<InvoiceMeta,"id"|"fileName"|"mime">) {
+  return pendingBytes.get(file.id) ?? repo.readInvoiceBytes(file.id, file.fileName, file.mime)
+}
 
 /** 用户还没保存账单时丢弃暂存的原文件 */
 export function dropPendingInvoice(id: string) {
@@ -64,36 +70,40 @@ export async function importInvoiceFile(
   file: File,
   categories: readonly Category[],
   rules: readonly Rule[],
+  recognize = true,
+  preference: InvoiceDatePreference = "actual",
 ): Promise<ImportInvoiceResult> {
-  const mime = file.type || mimeFromName(file.name)
+  const mime = mimeFromName(file.name) || file.type
   if (!ACCEPT.has(mime)) throw new Error("仅支持 pdf、png、jpg")
   const bytes = new Uint8Array(await file.arrayBuffer())
+  if (!bytes.length) throw new Error("发票文件为空")
   const contentHash = await sha256Hex(bytes)
   let text = ""
-  if (mime === "application/pdf") {
+  if (recognize && mime === "application/pdf") {
     try {
       text = await extractPdfText(bytes)
     } catch {
       text = ""
     }
   }
-  const parsed = text ? parseInvoiceText(text) : { invoiceNumber: "", issueDate: "", totalFen: null }
+  const parsed = parseInvoiceText(text)
   const duplicate = await repo.findInvoiceDuplicate(contentHash, parsed.invoiceNumber)
   const existingId = duplicate?.id
   const invoice: InvoiceMeta = {
     id: existingId ?? crypto.randomUUID(),
-    fileName: file.name,
-    mime,
+    fileName: duplicate?.fileName ?? file.name,
+    mime: duplicate?.mime ?? mime,
     contentHash,
     invoiceNumber: parsed.invoiceNumber,
     text,
   }
   if (!existingId) pendingBytes.set(invoice.id, bytes)
-  const matched = text ? matchText(text, rules, categories) : { categoryId: "", level: "none" as const, ruleId: "" }
+  const matched = text && !parsed.multiple ? matchText(text, rules, categories) : { categoryId: "" }
+  const date = preferredInvoiceDate(parsed, preference)
   const amountYuan = parsed.totalFen === null ? "" : formatFen(parsed.totalFen)
   const prefill: InvoicePrefill = {
     amountYuan,
-    date: parsed.issueDate,
+    date, issueDate: parsed.issueDate, activity: parsed.activity, railFare: parsed.railFare, multiple: parsed.multiple,
     categoryId: matched.categoryId,
     categorySource: matched.categoryId ? "auto" : "manual",
     remark: "",
@@ -104,35 +114,16 @@ export async function importInvoiceFile(
   const split = parsed.totalFen === null
     ? []
     : splitInvoiceLines(text, parsed.totalFen).map((line) => ({
-      date: line.date || parsed.issueDate,
+      date: line.date || date,
       amountYuan: line.amountFen === null ? "" : formatFen(line.amountFen),
       categoryId: matched.categoryId,
       categorySource: matched.categoryId ? "auto" as const : "manual" as const,
       remark: line.remark,
     }))
-  let splitSumWarning = ""
-  if (split.length > 1) {
-    const hasEmptyAmount = split.some((line) => !line.amountYuan.trim())
-    if (hasEmptyAmount) {
-      splitSumWarning = "部分明细金额未识别"
-    } else if (parsed.totalFen !== null) {
-      try {
-        let total = 0
-        for (const line of split) total = addFen(total, parseYuanToFen(line.amountYuan))
-        if (total !== parsed.totalFen) {
-          splitSumWarning = `明细之和 ${formatFen(total)} 元与价税合计 ${formatFen(parsed.totalFen)} 元不一致`
-        }
-      } catch {
-        splitSumWarning = "部分明细金额无法解析"
-      }
-    }
-  }
   return {
     invoice,
     prefill,
-    duplicateInLibrary: !!existingId,
     duplicateBills,
     splitLines: split,
-    splitSumWarning,
   }
 }

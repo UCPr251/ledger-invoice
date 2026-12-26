@@ -44,8 +44,11 @@ export interface CustomIcon {
   svg: string
 }
 
+export type InvoiceDatePreference = "actual" | "issue"
+
 export interface Settings {
   budgetFen: number | null
+  invoiceDate: InvoiceDatePreference
 }
 
 export interface ReadIssue {

@@ -4,7 +4,7 @@ import type { InvoiceMeta } from "../model.ts"
 import { fileExt } from "./invoice-export.ts"
 
 export interface PackedInvoice {
-  meta: InvoiceMeta
+  meta: Pick<InvoiceMeta, "id" | "fileName" | "mime">
   bytes: Uint8Array
 }
 
@@ -50,9 +50,9 @@ export async function mergeInvoicesToPdf(items: readonly PackedInvoice[]): Promi
 /** 原始文件打进 ZIP */
 export function zipRawFiles(items: readonly PackedInvoice[]): Uint8Array {
   const files: Record<string, Uint8Array> = {}
-  for (const item of items) {
-    const ext = fileExt(item.meta.fileName, item.meta.mime)
-    files[`${item.meta.id}.${ext}`] = item.bytes
+  for (const [i,item] of items.entries()) {
+    const name = item.meta.fileName.replace(/[\\/:*?"<>|]/g, "_") || `${item.meta.id}.${fileExt("",item.meta.mime)}`
+    files[`${String(i + 1).padStart(3,"0")}-${name}`] = item.bytes
   }
   return zipSync(files)
 }
@@ -86,12 +86,13 @@ export function unzipLibrary(zipBytes: Uint8Array): BackupEntry[] {
   const decoded = unzipSync(zipBytes)
   const manifestText = decoded["manifest.json"]
   if (!manifestText) throw new Error("备份缺少 manifest.json")
-  const manifest = JSON.parse(strFromU8(manifestText)) as { paths?: string[] }
-  const paths = Array.isArray(manifest.paths) ? manifest.paths : []
+  const manifest = JSON.parse(strFromU8(manifestText)) as { version?: number, paths?: string[] }
+  if (manifest.version !== 1 || !Array.isArray(manifest.paths) || !manifest.paths.length) throw new Error("无效的账票本备份清单")
+  const paths = manifest.paths
   const entries: BackupEntry[] = []
   for (const path of paths) {
     const payload = decoded[path]
-    if (!payload) continue
+    if (typeof path !== "string" || !(payload instanceof Uint8Array) || !payload.length) throw new Error("备份条目缺失或为空")
     entries.push({
       path,
       kind: path.startsWith("files/") ? "bytes" : "json",

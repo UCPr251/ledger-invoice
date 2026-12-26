@@ -1,0 +1,143 @@
+import { computed, inject, markRaw, reactive, ref, shallowRef, type InjectionKey } from "vue"
+import { currentMonthKey, monthRange } from "@/domain/bills/dates.ts"
+import type { Bill, Category, CustomIcon, Rule, InvoiceDatePreference } from "@/domain/model.ts"
+import type { InvoiceIndexRow } from "@/storage/normalize.ts"
+import type { LedgerRepository } from "@/storage/repository.ts"
+import { newest, type Status } from "@/domain/invoices/register.ts"
+import { formatFen } from "@/domain/money/money.ts"
+import { dropPendingInvoice, importInvoiceFile, type ImportInvoiceResult } from "@/services/invoice-flow.ts"
+
+export type Page = "month" | "bills" | "invoices" | "manage"
+export type SaveFile = (bytes: Uint8Array, name: string, mime: string) => Promise<void>
+
+export function money(fen: number) {
+  return "¥" + formatFen(fen).replace(/\B(?=(\d{3})+\.)/g, ",")
+}
+
+export function message(e: unknown) {
+  return e instanceof Error ? e.message : String((e as {msg?: string})?.msg || e)
+}
+
+export function createLedger(repo: LedgerRepository, saveFile?: SaveFile) {
+  const page = ref<Page>("month")
+  const month = ref(currentMonthKey())
+  const period = ref({ from: "", to: "" })
+  const status = ref<Status>("all")
+  const bills = shallowRef<Bill[]>([])
+  const categories = shallowRef<Category[]>([])
+  const icons = shallowRef<CustomIcon[]>([])
+  const rules = shallowRef<Rule[]>([])
+  const invoices = shallowRef<InvoiceIndexRow[]>([])
+  const budget = ref<number | null>(null)
+  const invoiceDate = ref<InvoiceDatePreference>("actual")
+  const error = ref("")
+  const toast = ref("")
+  const ready = ref(false)
+  const importing = ref(false)
+  const editor = shallowRef<{ bill?: Bill, seed?: ImportInvoiceResult } | null>(null)
+  let timer: ReturnType<typeof setTimeout>
+  let sequence = 0
+
+  function notify(text: string) {
+    clearTimeout(timer)
+    toast.value = text
+    timer = setTimeout(() => { toast.value = "" }, 2800)
+  }
+
+  function navigate(target: Page, forMonth = false, filter: Status = "all") {
+    period.value = forMonth ? monthRange(month.value) : { from: "", to: "" }
+    status.value = filter
+    page.value = target
+  }
+
+  let snapshot: Bill[] | undefined
+  // 手动刷新、同步通知、整库恢复一律重新读盘。读盘期间不复用可能过期的快照。
+  function refresh() { return reload() }
+  function refreshLocal(dates: string[] = []) {
+    return reload(new Set(dates.map(date => date.slice(0, 7))))
+  }
+  async function reload(changed?: ReadonlySet<string>) {
+    const seq = ++sequence
+    const reuse = changed && snapshot ? { bills: snapshot, changed } : undefined
+    snapshot = undefined
+    try {
+      // 首次加载类别会初始化全局规则，随后再读取规则。
+      const cats = await repo.loadCategories()
+      const [list, index, settings, library, patterns] = await Promise.all([
+        repo.loadBills(undefined, reuse), repo.loadInvoiceIndex(), repo.loadSettings(), repo.loadIcons(), repo.loadRules(),
+      ])
+      if (seq !== sequence) return
+      const issues = [cats, list, index, settings, library, patterns].flatMap(r => r.issues)
+      if (issues.length) throw new Error(issues.map(i => i.file + " " + i.reason).join("、"))
+      const known = new Set(index.value.map(row => row.id))
+      if (list.value.some(b => b.invoiceIds.some(id => !known.has(id)))) {
+        throw new Error("关联发票尚未同步完整，请稍后重试")
+      }
+      categories.value = cats.value
+      snapshot = list.value
+      bills.value = list.value.slice().reverse().sort(newest)
+      budget.value = settings.value.budgetFen
+      invoiceDate.value = settings.value.invoiceDate
+      icons.value = library.value
+      rules.value = patterns.value.sort((a, b) => a.sort - b.sort)
+      invoices.value = index.value
+      ready.value = true
+      error.value = ""
+    } catch (e) {
+      if (seq === sequence) error.value = message(e)
+    }
+  }
+
+  function close() {
+    const seed = editor.value?.seed
+    if (seed) dropPendingInvoice(seed.invoice.id)
+    editor.value = null
+  }
+  function edit(bill?: Bill) {
+    close()
+    editor.value = { bill }
+  }
+  async function recognize(event: Event) {
+    const input = event.target as HTMLInputElement
+    const file = input.files?.[0]
+    input.value = ""
+    if (!file || importing.value) return
+    importing.value = true
+    try {
+      const seed = await importInvoiceFile(repo, file, categories.value, rules.value, true, invoiceDate.value)
+      editor.value = { seed }
+    } catch (e) {
+      notify(message(e))
+    } finally {
+      importing.value = false
+    }
+  }
+  async function saved(text: string, dates: string[]) {
+    close()
+    const date = dates[0]
+    if (date && page.value === "month") month.value = date.slice(0, 7)
+    await refreshLocal(dates)
+    notify(text)
+  }
+
+  const download: SaveFile = saveFile ?? (async (bytes, name, mime) => {
+    const url = URL.createObjectURL(new Blob([bytes.slice()], { type: mime }))
+    const a = document.createElement("a")
+    a.href = url
+    a.download = name
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
+  })
+  return reactive({
+    repo: markRaw(repo), page, month, period, status, bills, categories, rules, icons, invoices, budget, ready, error,
+    editor, invoiceDate, importing, toast, notify, navigate, refresh, refreshLocal, close, edit, recognize, saved, download,
+    categoryMap: computed(() => new Map(categories.value.map(item => [item.id, item]))),
+    invoiceMap: computed(() => new Map(invoices.value.map(item => [item.id, item]))),
+    dispose() { close(); clearTimeout(timer) },
+  })
+}
+
+export const ledgerKey: InjectionKey<ReturnType<typeof createLedger>> = Symbol("ledger")
+export function useLedger() {
+  return inject(ledgerKey)!
+}

@@ -26,6 +26,7 @@ const packageImageTargets = (
 
 export default defineConfig(({
   mode,
+  command,
 }): UserConfig => {
 
   const env = loadEnv(mode, process.cwd())
@@ -69,8 +70,9 @@ export default defineConfig(({
             dest: "./",
           },
           {
-            src: "./asset/*",
+            src: ["./asset/mobile.png", "./asset/invoices.png"],
             dest: "./asset",
+            rename: { stripBase: true },
           },
           {
             src: "./plugin.json",
@@ -79,6 +81,7 @@ export default defineConfig(({
           {
             src: "./src/i18n/**",
             dest: "./i18n/",
+            rename: { stripBase: true },
           },
         ],
       }),
@@ -90,6 +93,11 @@ export default defineConfig(({
     // 在这里自定义变量
     define: {
       "process.env.NODE_ENV": JSON.stringify(process.env.NODE_ENV),
+      // PDF.js also ships a Node-only canvas factory. The plugin always runs in a WebView.
+      ...(command === "build" ? { "import.meta.url": "document.baseURI" } : {}),
+      __LEDGER_PDF_WORKER__: JSON.stringify(command === "build"
+        ? `/plugins/${pluginInfo.name}/pdf.worker.min.mjs`
+        : "/node_modules/pdfjs-dist/build/pdf.worker.min.mjs"),
     },
 
     build: {

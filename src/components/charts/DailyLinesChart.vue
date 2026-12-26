@@ -1,83 +1,39 @@
 <script setup lang="ts">
-import { computed } from "vue"
-import { formatFen } from "@/domain/money/money.ts"
-import { monthRange } from "@/domain/bills/dates.ts"
-
-const props = defineProps<{
-  monthKey: string
-  byDate: ReadonlyMap<string, { expenseFen: number, incomeFen: number }>
-}>()
-
-const emit = defineEmits<{
-  "update:monthKey": [value: string]
-}>()
-
-const days = computed(() => {
-  const { from, to } = monthRange(props.monthKey)
-  const list: { date: string, expenseFen: number, incomeFen: number }[] = []
-  let cursor = from
-  while (cursor <= to) {
-    const item = props.byDate.get(cursor)
-    list.push({
-      date: cursor,
-      expenseFen: item?.expenseFen ?? 0,
-      incomeFen: item?.incomeFen ?? 0,
-    })
-    const next = bumpDay(cursor)
-    if (!next) break
-    cursor = next
-  }
-  return list
+import { computed, ref, useId } from "vue"
+import type { BillSummary } from "@/domain/bills/query.ts"
+import { money } from "@/app/ledger.ts"
+const props = defineProps<{ days: BillSummary["byDate"], end: number }>()
+const series = ["expenseFen", "incomeFen"] as const
+const hover = ref<number>()
+const id = "li-chart-" + useId()
+const data = computed(() => Array.from({length: props.end}, (_,i) => props.days.find(d => Number(d.date.slice(-2)) === i+1)))
+const max = computed(() => {
+  const amount = Math.max(100, ...props.days.flatMap(day => [day.expenseFen,day.incomeFen]))
+  const step = Math.pow(10, Math.floor(Math.log10(amount)))
+  return Math.ceil(amount / step) * step
 })
-
-const view = computed(() => {
-  const width = 320
-  const height = 120
-  const pad = 8
-  const innerW = width - pad * 2
-  const innerH = height - pad * 2
-  const maxFen = Math.max(1, ...days.value.map((item) => Math.max(item.expenseFen, item.incomeFen)))
-  const pointCount = days.value.length
-  const xAt = (index: number) => pad + (pointCount <= 1 ? innerW / 2 : (innerW * index) / (pointCount - 1))
-  const yAt = (fen: number) => pad + innerH - (fen / maxFen) * innerH
-  const expensePoints = days.value.map((item, index) => `${xAt(index)},${yAt(item.expenseFen)}`).join(" ")
-  const incomePoints = days.value.map((item, index) => `${xAt(index)},${yAt(item.incomeFen)}`).join(" ")
-  return { width, height, expensePoints, incomePoints, maxLabel: formatFen(maxFen) }
-})
-
-function bumpDay(date: string): string | null {
-  const match = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.exec(date)
-  if (!match) return null
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  const next = new Date(year, month - 1, day + 1)
-  const y = next.getFullYear()
-  const m = String(next.getMonth() + 1).padStart(2, "0")
-  const d = String(next.getDate()).padStart(2, "0")
-  return `${y}-${m}-${d}`
+function path(key: typeof series[number]) {
+  return data.value.map((day, i) => (i ? "L" : "M") + (i*500/(props.end-1)) + " " + (150 - (day?.[key] || 0)*150/max.value)).join(" ")
 }
-
 </script>
-
 <template>
-  <section class="chart-card">
-    <header class="chart-card__head">
-      <h3 class="chart-card__title">每日收支</h3>
-      <label class="month-pick">
-        <span class="muted">月份</span>
-        <input
-          class="b3-text-field"
-          type="month"
-          :value="monthKey"
-          @input="emit('update:monthKey', ($event.target as HTMLInputElement).value)"
-        >
-      </label>
-    </header>
-    <p class="muted chart-note">峰值约 {{ view.maxLabel }} 元；实线为支出，虚线为收入</p>
-    <svg class="line-chart" :viewBox="`0 0 ${view.width} ${view.height}`" role="img" aria-label="每日收支折线">
-      <polyline class="line-chart__expense" :points="view.expensePoints" fill="none" />
-      <polyline class="line-chart__income" :points="view.incomePoints" fill="none" />
-    </svg>
+  <section class="card daily">
+    <header class="line"><h2>每日收支</h2><small class="legend"><i class="dot"/>支出<i class="dot"/>收入</small></header>
+    <div v-if="days.length" class="plot" @mouseleave="hover = undefined">
+      <div v-for="n in [4,3,2,1,0]" :key="n" class="gridline"><span>{{ Number((max*n/400).toFixed(2)).toLocaleString() }}</span></div>
+      <svg viewBox="0 0 500 150" preserveAspectRatio="none" aria-hidden="true">
+        <defs><linearGradient :id="id" x1="0" y1="0" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".24"/><stop offset="1" stop-color="currentColor" stop-opacity=".025"/></linearGradient></defs>
+        <path :d="path('expenseFen') + 'L500 150H0Z'" :fill="'url(#'+id+')'"/>
+        <path v-for="key in series" :key="key" :d="path(key)" fill="none" :stroke="key === 'incomeFen' ? 'var(--blue)' : 'currentColor'" stroke-width="2.3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div class="points">
+        <button v-for="(day,i) in data" :key="i" :aria-label="(i+1)+'日 支出'+money(day?.expenseFen || 0)+' 收入'+money(day?.incomeFen || 0)"
+          @pointerenter="hover = i" @focus="hover = i" @blur="hover = undefined" @click="hover = i">
+          <span v-if="hover === i" :class="{ flip: i >= end / 2 }">{{ i+1 }} 日<br>支出 {{ money(day?.expenseFen || 0) }}<br>收入 {{ money(day?.incomeFen || 0) }}</span>
+        </button>
+      </div>
+      <div class="xaxis"><span v-for="n in [1,6,11,16,21,26,end]" :key="n">{{ n }}</span></div>
+    </div>
+    <div v-else class="empty chart-empty">暂无收支记录</div>
   </section>
 </template>

@@ -3,8 +3,9 @@ import { existsSync, readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs"
 import { matchText } from "../../src/domain/categories/match.ts"
+import { pageText } from "../../src/domain/invoices/pdf-layout.ts"
 import { parseYuanToFen } from "../../src/domain/money/money.ts"
-import { parseInvoiceText, splitInvoiceLines } from "../../src/domain/invoices/invoice-parse.ts"
+import { parseInvoiceText, preferredInvoiceDate, splitInvoiceLines } from "../../src/domain/invoices/invoice-parse.ts"
 import { sampleCategories, sampleTravelRule } from "../../src/storage/sample.ts"
 
 const RIDE_PDF = "test/fixtures/ride.pdf"
@@ -17,7 +18,7 @@ async function pdfText(path: string): Promise<string> {
   for (let page = 1; page <= doc.numPages; page += 1) {
     const sheet = await doc.getPage(page)
     const content = await sheet.getTextContent()
-    parts.push(content.items.map((item) => ("str" in item ? item.str : "")).join(" "))
+    parts.push(pageText(content.items))
   }
   return parts.join("\n")
 }
@@ -31,7 +32,7 @@ describe("invoice pdf samples", () => {
     assert.equal(parsed.issueDate, "2026-04-03")
     assert.equal(parsed.invoiceNumber, "00000000000000000001")
     const matched = matchText(text, [sampleTravelRule()], sampleCategories())
-    assert.equal(matched.categoryId, "travel")
+    assert.equal(matched.categoryId, "taxi")
     const lines = splitInvoiceLines(text, parsed.totalFen ?? 0)
     assert.equal(lines.length, 3)
     for (const line of lines) assert.equal(line.amountFen, null)
@@ -53,6 +54,61 @@ describe("invoice pdf samples", () => {
 const SERVICE_PDF = "test/fixtures/service.pdf"
 
 describe("invoice text parser", () => {
+  it("reassembles wrapped addresses in either column without taking text from the next row", () => {
+    const cell = (str:string,x:number,y:number) => ({str,width:40,height:9,transform:[9,0,0,9,x,y]})
+    const trip = (y:number,tail:number) => [
+      cell("2026-05-06",0,y),cell("车站",60,y),cell("园区",120,y),
+      cell("无",180,y),cell("其他",220,y),cell("2号门",tail,y-12),
+    ]
+    const text = pageText([...trip(220,120),...trip(195,60)])
+    assert.deepEqual(splitInvoiceLines(text,500).map(r => r.remark),["车站 → 园区2号门","车站2号门 → 园区"])
+  })
+  it("keeps boarding and issue dates separate and recovers a detached railway fare", () => {
+    const ticket = "开票日期:2026年10月31日 发票号码:12345678901234567890 2026年08月20日 11:19开 票价: 二等座 铁 路 电 子 客 票 ￥ 381.00"
+    assert.deepEqual(parseInvoiceText(ticket), {
+      invoiceNumber:"12345678901234567890", issueDate:"2026-10-31", activity:{ date:"2026-08-20", label:"乘车日" }, railFare:true, totalFen:38100,
+    })
+    assert.equal(parseInvoiceText(ticket + " ¥10.00").totalFen, null)
+    assert.equal(parseInvoiceText("票价：其他项目 ¥100.00").totalFen, null)
+    assert.equal(parseInvoiceText("纳税人识别号 123456789012345678").invoiceNumber, "")
+  })
+  it("prefers a labelled payment over travel and supports either date priority", () => {
+    const parsed = parseInvoiceText("开票日期：2026-12-21 乘车日期 2026年11月30日 支 付 时 间：2026/11/20 11:35")
+    assert.equal(preferredInvoiceDate(parsed,"actual"),"2026-11-20")
+    assert.equal(preferredInvoiceDate(parsed,"issue"),"2026-12-21")
+    assert.equal(parsed.activity?.label,"支付日")
+    const only = parseInvoiceText("缴费时间:2026年12月19日")
+    assert.equal(only.issueDate,"")
+    assert.equal(preferredInvoiceDate(only,"issue"),"2026-12-19")
+    assert.equal(preferredInvoiceDate(parseInvoiceText("开票日期:2026年12月10日 账期 2026-11-01 至 2026-11-30"),"actual"),"2026-12-10")
+    assert.equal(preferredInvoiceDate(parseInvoiceText("缴费时间：2026-02-30"),"actual"),"")
+  })
+  it("uses the earliest ride for one entry and keeps the dates of individual legs", () => {
+    const text = "开票日期 2026-11-06 旅客运输服务 出行日期 客运服务费 2026-11-05 甲 乙 无 其他 2026-11-04 丙 丁 无 其他"
+    const parsed = parseInvoiceText(text)
+    assert.equal(preferredInvoiceDate(parsed,"actual"),"2026-11-04")
+    assert.equal(parsed.activity?.lastDate,"2026-11-05")
+    assert.equal(preferredInvoiceDate(parsed,"issue"),"2026-11-06")
+    assert.deepEqual(splitInvoiceLines(text,100).map(r => r.date),["2026-11-05","2026-11-04"])
+  })
+  it("never constructs a single invoice from several distinct pages", () => {
+    const page = "发票号码：12345678901234567890 价税合计（小写）¥15.50"
+    assert.equal(parseInvoiceText(page + "\f" + page).totalFen, 1550)
+    assert.deepEqual(parseInvoiceText(page + "\f发票号码：23456789012345678901 价税合计（小写）¥8.00"),
+      { multiple:true, invoiceNumber:"", issueDate:"", totalFen:null })
+  })
+  it("does not guess from ambiguous before-tax amounts", () => {
+    assert.equal(parseInvoiceText("价税合计（大写）（小写）合计 ¥69.31 ¥0.69").totalFen, null)
+    assert.equal(parseInvoiceText("价税合计（小写）¥69.31 ¥0.69").totalFen, null)
+    assert.equal(parseInvoiceText("金额 ¥69.31 税额 ¥0.69").totalFen, null)
+    const parsed = parseInvoiceText("2026年3月1日 开票日期：2026-03-02 价税合计（小写）￥1,234.50")
+    assert.equal(parsed.totalFen, 123450)
+    assert.equal(parsed.issueDate, "2026-03-02")
+  })
+  it("adds tax to split item amounts and leaves unverified lines empty", () => {
+    const lines = splitInvoiceLines("*餐饮*午餐 10.00 6% 0.60 *餐饮*晚餐 20.00 6%", 3180)
+    assert.deepEqual(lines.map(l => l.amountFen), [1060, null])
+  })
   it("reads totals from body text not file names", () => {
     const parsed = parseInvoiceText("价税合计（大写）（小写） ¥ 12.34 发票号码：12345678901234567890 2026年01月02日")
     assert.equal(parsed.totalFen, parseYuanToFen("12.34"))

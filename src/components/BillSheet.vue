@@ -1,337 +1,203 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue"
-import { placeCategories } from "@/domain/categories/match.ts"
-import { MoneyError, formatFen, parseYuanToFen } from "@/domain/money/money.ts"
-import type { Bill, BillType, Category, CustomIcon, InvoiceMeta } from "@/domain/model.ts"
+import { computed, onBeforeUnmount, ref, shallowRef } from "vue"
+import { formatFen, parseYuanToFen } from "@/domain/money/money.ts"
+import type { Bill, BillType } from "@/domain/model.ts"
+import { sameBill } from "@/storage/repository.ts"
 import { localToday } from "@/domain/bills/dates.ts"
-import type { LedgerRepository } from "@/storage/repository.ts"
-import { dropPendingInvoice, importInvoiceFile, storePendingInvoice, type InvoicePrefill } from "@/services/invoice-flow.ts"
+import LedgerSelect from "./LedgerSelect.vue"
+import { dropPendingInvoice, importInvoiceFile, storePendingInvoice, type ImportInvoiceResult } from "@/services/invoice-flow.ts"
+import { message, money, useLedger } from "@/app/ledger.ts"
+import Sheet from "./Sheet.vue"
+import Glyph from "./Glyph.vue"
+import IconMark from "./IconMark.vue"
+import BillSplitSheet from "./BillSplitSheet.vue"
+import InvoicePreview from "./InvoicePreview.vue"
 
-const props = defineProps<{
-  open: boolean
-  bill: Bill | null
-  categories: readonly Category[]
-  icons: readonly CustomIcon[]
-  repo: LedgerRepository
-  prefill?: InvoicePrefill | null
-  duplicateBills?: readonly Bill[]
-  duplicateInLibrary?: boolean
-  canSplit?: boolean
-  pendingInvoice?: InvoiceMeta | null
-}>()
-
-const emit = defineEmits<{
-  close: []
-  saved: []
-  deleted: []
-  split: []
-  openBill: [billId: string]
-}>()
-
-interface ShownInvoice {
-  id: string
-  fileName: string
+const props = defineProps<{ bill?: Bill, seed?: ImportInvoiceResult }>()
+const l = useLedger()
+const { bill, seed } = props
+const initial = seed?.prefill
+const id = bill?.id || crypto.randomUUID()
+const type = ref<BillType>(bill?.type || "expense")
+const amount = ref(bill ? formatFen(bill.amountFen) : initial?.amountYuan || "")
+const date = ref(bill?.date || initial?.date || localToday())
+const attached = shallowRef(seed)
+const issueSelected = ref(!!initial?.issueDate && l.invoiceDate === "issue")
+const dateOptions = computed(() => {
+  if (attached.value !== seed || !initial?.activity || !initial.issueDate) return false
+  return initial.activity.date !== initial.issueDate || !!initial.activity.lastDate
+})
+function pickDate(issue: boolean) {
+  if (!initial?.activity) return
+  issueSelected.value = issue
+  date.value = issue ? initial.issueDate : initial.activity.date
 }
-
-const type = ref<BillType>("expense")
-const amountYuan = ref("")
-const date = ref(localToday())
-const categoryId = ref("")
-const remark = ref("")
-const invoiceIds = ref<string[]>([])
-const shownInvoices = ref<ShownInvoice[]>([])
-const error = ref("")
-const busy = ref(false)
-const categoryTouched = ref(false)
-const invoiceTouched = ref(false)
-const localPending = ref<InvoiceMeta | null>(null)
-const localDuplicateBills = ref<Bill[]>([])
-const localDuplicateInLibrary = ref(false)
-const fileInput = ref<HTMLInputElement | null>(null)
-let shownSeq = 0
-
-const categoryOptions = computed(() => placeCategories(props.categories))
-const duplicateBillsShown = computed(() => invoiceTouched.value ? localDuplicateBills.value : (props.duplicateBills ?? []))
-const duplicateInLibraryShown = computed(() => invoiceTouched.value ? localDuplicateInLibrary.value : !!props.duplicateInLibrary)
-
-watch(
-  () => [props.open, props.bill, props.prefill] as const,
-  ([open, bill, prefill]) => {
-    if (!open) {
-      dropLocalPending()
-      return
-    }
-    error.value = ""
-    categoryTouched.value = false
-    invoiceTouched.value = false
-    dropLocalPending()
-    localDuplicateBills.value = []
-    localDuplicateInLibrary.value = false
-    if (bill) {
-      type.value = bill.type
-      amountYuan.value = formatFen(bill.amountFen)
-      date.value = bill.date
-      categoryId.value = bill.categoryId
-      remark.value = bill.remark
-      invoiceIds.value = [...bill.invoiceIds]
-      seedShown(invoiceIds.value)
-      return
-    }
-    type.value = "expense"
-    if (prefill) {
-      amountYuan.value = prefill.amountYuan
-      date.value = prefill.date || localToday()
-      categoryId.value = prefill.categoryId
-      remark.value = prefill.remark
-      invoiceIds.value = prefill.invoiceId ? [prefill.invoiceId] : []
-      categoryTouched.value = prefill.categorySource === "manual"
-      seedShown(invoiceIds.value)
-      return
-    }
-    amountYuan.value = ""
-    date.value = localToday()
-    categoryId.value = ""
-    remark.value = ""
-    invoiceIds.value = []
-    shownInvoices.value = []
-  },
-  { immediate: true },
-)
-
-function seedShown(ids: readonly string[]) {
-  shownInvoices.value = ids.map((id) => {
-    const pending = props.pendingInvoice?.id === id ? props.pendingInvoice : null
-    return { id, fileName: pending?.fileName ?? "正在读取" }
-  })
-  void loadShown(ids)
+const category = ref(bill?.categoryId || initial?.categoryId || "")
+const remark = ref(bill?.remark || "")
+const invoiceId = ref(bill?.invoiceIds[0] || initial?.invoiceId || "")
+const fileInput = ref<HTMLInputElement>()
+const error = ref(""), busy = ref(false), deleting = ref(false), splitting = ref(false)
+const preview = ref(false)
+const file = computed(() => l.invoiceMap.get(invoiceId.value) || attached.value?.invoice)
+const draftStatus = ref<boolean>()
+const reimbursed = computed(() => draftStatus.value ?? l.invoiceMap.get(invoiceId.value)?.reimbursed ?? false)
+const shared = computed(() => l.bills.some(b => b.id !== id && b.invoiceIds.includes(invoiceId.value)))
+const duplicates = computed(() => attached.value?.duplicateBills.filter(b => b.id !== id) || [])
+const conflict = computed(() => !!bill && !sameBill(bill,l.bills.find(item => item.id === id)))
+const quick = computed(() => {
+  const ids = new Set([...l.bills.filter(b => b.type === type.value).map(b => b.categoryId),
+    ...(type.value === "expense" ? ["travel","meal","hotel","phone","post"] : ["allowance","wage"])])
+  return [...ids].map(key => l.categoryMap.get(key)).filter(c => !!c).slice(0,5)
+})
+function detach() {
+  if (attached.value) dropPendingInvoice(attached.value.invoice.id)
+  attached.value = undefined
+  draftStatus.value = undefined
+  invoiceId.value = ""
 }
-
-function dropLocalPending() {
-  if (!localPending.value) return
-  dropPendingInvoice(localPending.value.id)
-  localPending.value = null
-}
-
-async function loadShown(ids: readonly string[]) {
-  const seq = ++shownSeq
-  const next: ShownInvoice[] = []
-  for (const id of ids) {
-    const pending = localPending.value?.id === id
-      ? localPending.value
-      : props.pendingInvoice?.id === id
-        ? props.pendingInvoice
-        : null
-    if (pending) {
-      next.push({ id, fileName: pending.fileName })
-      continue
-    }
-    const loaded = await props.repo.loadInvoice(id)
-    if (seq !== shownSeq) return
-    next.push({ id, fileName: loaded.value?.fileName || "发票文件缺失" })
-  }
-  if (seq === shownSeq) shownInvoices.value = next
-}
-
-function openInvoicePicker() {
-  fileInput.value?.click()
-}
-
-/** 面板里换发票只替换附件，不改金额、日期、类别和备注 */
-async function onInvoiceFile(event: Event) {
-  const target = event.target as HTMLInputElement
-  const file = target.files?.[0]
-  target.value = ""
-  if (!file) return
-  error.value = ""
+onBeforeUnmount(detach)
+async function attach(event: Event) {
+  const input = event.target as HTMLInputElement
+  const picked = input.files?.[0]
+  input.value = ""
+  if (!picked) return
   busy.value = true
-  try {
-    const result = await importInvoiceFile(props.repo, file, props.categories, [])
-    if (localPending.value && localPending.value.id !== result.invoice.id) {
-      dropPendingInvoice(localPending.value.id)
-    }
-    localPending.value = result.invoice
-    invoiceIds.value = [result.invoice.id]
-    shownInvoices.value = [{ id: result.invoice.id, fileName: result.invoice.fileName }]
-    localDuplicateBills.value = result.duplicateBills
-    localDuplicateInLibrary.value = result.duplicateInLibrary
-    invoiceTouched.value = true
-  } catch (caught) {
-    error.value = caught instanceof Error ? caught.message : String(caught)
-  } finally {
-    busy.value = false
-  }
-}
-
-function clearInvoices() {
-  dropLocalPending()
-  invoiceIds.value = []
-  shownInvoices.value = []
-  localDuplicateBills.value = []
-  localDuplicateInLibrary.value = false
-  invoiceTouched.value = true
-}
-
-function onCategoryChange() {
-  categoryTouched.value = true
-}
-
-async function save() {
   error.value = ""
-  let amountFen = 0
   try {
-    amountFen = parseYuanToFen(amountYuan.value)
-  } catch (caught) {
-    error.value = caught instanceof MoneyError ? caught.message : "金额格式非法"
-    return
-  }
-  if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(date.value)) {
-    error.value = "日期必须是 YYYY-MM-DD"
-    return
-  }
-  const base = props.bill
-  const next: Bill = {
-    id: base?.id ?? crypto.randomUUID(),
-    type: type.value,
-    date: date.value,
-    amountFen,
-    categoryId: categoryId.value,
-    remark: remark.value.trim(),
-    invoiceIds: [...invoiceIds.value],
-    categorySource: base
-      ? (categoryTouched.value || base.categoryId !== categoryId.value ? "manual" : base.categorySource)
-      : (categoryTouched.value ? "manual" : (props.prefill?.categorySource ?? "manual")),
-  }
+    const result = await importInvoiceFile(l.repo, picked, [], [], false)
+    detach()
+    attached.value = result
+    invoiceId.value = result.invoice.id
+  } catch (e) { error.value = message(e) }
+  finally { busy.value = false }
+}
+async function save(rows?: Bill[]) {
+  if (busy.value) return
   busy.value = true
+  error.value = ""
   try {
-    const pending = invoiceTouched.value ? localPending.value : props.pendingInvoice
-    if (pending && invoiceIds.value.includes(pending.id)) {
-      await storePendingInvoice(props.repo, pending)
-      if (localPending.value?.id === pending.id) localPending.value = null
+    if (l.error) throw new Error("账本读取未完成，请稍后重试")
+    if (!date.value) throw new Error("请选择日期")
+    const next: Bill = {
+      id, type: type.value, amountFen: parseYuanToFen(amount.value), date: date.value,
+      categoryId: category.value, invoiceIds: invoiceId.value ? [invoiceId.value] : [],
+      categorySource: category.value && category.value === (bill || initial)?.categoryId ? (bill || initial)!.categorySource : "manual",
+      remark: remark.value.trim(),
     }
-    await props.repo.saveBill(next)
-    if (base) {
-      for (const id of base.invoiceIds) {
-        if (!next.invoiceIds.includes(id)) await props.repo.releaseInvoice(id)
+    if (category.value && !l.categoryMap.has(category.value)) throw new Error("类别已被移除，请重新选择")
+    const unchanged = bill && sameBill(bill, next)
+    if (bill && (unchanged || attached.value)) await l.repo.assertBillCurrent(bill)
+    if (attached.value) await storePendingInvoice(l.repo, attached.value.invoice)
+    if (rows) await l.repo.saveSplit(rows)
+    else if (!unchanged) await l.repo.saveBill(next, bill ?? null)
+    const dates = rows ? rows.map(row => row.date) : [next.date, ...(bill ? [bill.date] : [])]
+    let feedback = rows ? "已保存 " + rows.length + " 笔账单" : "账单已保存"
+    try {
+      if (invoiceId.value && draftStatus.value !== undefined) {
+        await l.repo.setReimbursed([invoiceId.value], draftStatus.value)
       }
+    } catch (e) {
+      if (unchanged) throw e
+      feedback += "，报销状态未更新，请在发票页重试"
     }
-    emit("saved")
-    emit("close")
-  } catch (caught) {
-    error.value = caught instanceof Error ? caught.message : String(caught)
-  } finally {
-    busy.value = false
-  }
+    for (const old of bill?.invoiceIds ?? []) {
+      if (next.invoiceIds.includes(old)) continue
+      try { await l.repo.releaseInvoice(old) }
+      catch { feedback += "，旧发票未清理" }
+    }
+    await l.saved(feedback, dates)
+  } catch (e) { error.value = message(e) }
+  finally { busy.value = false }
 }
-
 async function remove() {
-  const base = props.bill
-  if (!base) return
-  if (!confirm("确定删除这笔账单？")) return
+  if (!bill || busy.value) return
   busy.value = true
-  error.value = ""
   try {
-    await props.repo.deleteBill(base.id, base.date)
-    emit("deleted")
-    emit("close")
-  } catch (caught) {
-    error.value = caught instanceof Error ? caught.message : String(caught)
-  } finally {
-    busy.value = false
-  }
+    if (l.error) throw new Error("账本读取未完成，请稍后重试")
+    await l.repo.deleteBill(id, bill.date, bill)
+    await l.saved("账单已删除", [bill.date])
+  } catch (e) { error.value = message(e) }
+  finally { busy.value = false }
 }
-
 </script>
-
 <template>
-  <div v-if="open" class="overlay" @click.self="emit('close')">
-    <aside class="bill-sheet" role="dialog" aria-modal="true" :aria-label="bill ? '编辑账单' : '记一笔'">
-      <header class="bill-sheet__head">
-        <h2>{{ bill ? "编辑账单" : "记一笔" }}</h2>
-        <button type="button" class="nav__item" @click="emit('close')">关闭</button>
-      </header>
-      <div class="bill-sheet__body">
-        <label class="field">
-          <span>收支</span>
-          <select v-model="type" class="b3-text-field">
-            <option value="expense">支出</option>
-            <option value="income">收入</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>金额（元）</span>
-          <input v-model="amountYuan" class="b3-text-field" type="text" inputmode="decimal" autocomplete="off">
-        </label>
-        <label class="field">
-          <span>日期</span>
-          <input v-model="date" class="b3-text-field" type="date">
-        </label>
-        <label class="field">
-          <span>类别</span>
-          <select v-model="categoryId" class="b3-text-field" @change="onCategoryChange">
-            <option value="">不选类别</option>
-            <option v-for="item in categoryOptions" :key="item.category.id" :value="item.category.id">
-              {{ "\u3000".repeat(item.depth) }}{{ item.category.name }}
-            </option>
-          </select>
-        </label>
-        <label class="field">
-          <span>备注</span>
-          <input v-model="remark" class="b3-text-field" type="text" autocomplete="off">
-        </label>
-        <div class="field">
-          <span>发票</span>
-          <p v-if="shownInvoices.length === 0" class="muted">未选择发票</p>
-          <ul v-else class="invoice-ids">
-            <li v-for="item in shownInvoices" :key="item.id" class="invoice-file">{{ item.fileName }}</li>
-          </ul>
-          <div class="inline-actions">
-            <button type="button" class="b3-button b3-button--outline" :disabled="busy" @click="openInvoicePicker">
-              {{ invoiceIds.length > 0 ? "更换发票" : "选择发票" }}
-            </button>
-            <button
-              v-if="invoiceIds.length > 0"
-              type="button"
-              class="b3-button b3-button--outline"
-              :disabled="busy"
-              @click="clearInvoices"
-            >移除发票</button>
-          </div>
-          <input
-            ref="fileInput"
-            type="file"
-            accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
-            hidden
-            @change="onInvoiceFile"
-          >
-          <p class="muted">在这里选择或更换发票不会自动填写金额，只有挂票记账会识别</p>
-        </div>
-        <p v-if="duplicateInLibraryShown && duplicateBillsShown.length === 0" class="warn">
-          该发票文件已在库中，仍可保存
-        </p>
-        <div v-if="duplicateBillsShown.length > 0" class="dup-note">
-          <p class="warn">该发票已入账，仍可保存</p>
-          <ul class="dup-list">
-            <li v-for="item in duplicateBillsShown" :key="item.id">
-              <button type="button" class="linkish" @click="emit('openBill', item.id)">
-                {{ item.date }} · {{ formatFen(item.amountFen) }} 元
-              </button>
-            </li>
-          </ul>
-        </div>
-        <p v-if="error" class="error">{{ error }}</p>
+  <InvoicePreview v-if="preview && file" :file="file" @close="preview = false"/>
+  <BillSplitSheet v-else-if="splitting && invoiceId" :type="type" :amount="amount" :date="date" :category="category"
+    :invoice-id="invoiceId" :lines="attached?.splitLines || []" :use-issue="issueSelected && attached === seed && date === initial?.issueDate" :busy="busy" :error="error"
+    @back="splitting = false; error = ''" @save="save"/>
+  <Sheet v-else :title="deleting ? '删除账单' : bill ? '编辑账单' : seed ? '挂票记账' : '记一笔'" :busy="busy" @close="l.close">
+    <template v-if="deleting">
+      <p>确定删除 {{ date }} 的 {{ money(bill!.amountFen) }} 账单？若没有其他账单引用，发票原件也会删除。</p>
+    </template>
+    <template v-else>
+      <div class="switches full">
+        <button :aria-pressed="type==='expense'" @click="type='expense'">支出</button>
+        <button :aria-pressed="type==='income'" @click="type='income'">收入</button>
       </div>
-      <footer class="bill-sheet__foot">
-        <button
-          v-if="canSplit && !bill && !invoiceTouched"
-          type="button"
-          class="b3-button b3-button--outline"
-          :disabled="busy"
-          @click="emit('split')"
-        >按明细拆开</button>
-        <button type="button" class="b3-button b3-button--outline" :disabled="busy" @click="emit('close')">取消</button>
-        <button type="button" class="b3-button b3-button--text error" :disabled="busy || !bill" @click="remove">删除</button>
-        <button type="button" class="b3-button" :disabled="busy" @click="save">保存</button>
-      </footer>
-    </aside>
-  </div>
+      <label class="money-input">¥<input v-model="amount" inputmode="decimal" aria-label="金额（元）" placeholder="0.00" autocomplete="off" autofocus></label>
+      <p v-if="initial && attached === seed && file?.mime === 'application/pdf'" :class="initial.amountYuan ? 'hint' : 'warn'">
+        <template v-if="initial.multiple">这份 PDF 含多张发票。请分别导入单张原件，或核对后手动填写整笔金额。</template>
+        <template v-else>
+          {{ initial.amountYuan ? (initial.railFare ? '票价' : '价税合计')+' ¥'+initial.amountYuan : '请核对票面并填写含税金额' }}
+          <template v-if="dateOptions"> · {{ initial.activity?.lastDate ? '含多日行程，可按明细拆开' : '可为本笔切换日期' }}</template>
+          <template v-else-if="initial.activity"> · {{ initial.activity.label }} {{ initial.activity.date }}</template>
+          <template v-else-if="initial.issueDate"> · 仅识别到开票日 {{ initial.issueDate }}，请核对</template>
+          <template v-else> · 未识别到日期，默认今天</template>
+        </template>
+      </p>
+      <div v-if="dateOptions && initial?.activity" class="switches full date-options" role="group" aria-label="本笔日期来源">
+        <button :aria-pressed="!issueSelected && date === initial.activity.date" @click="pickDate(false)">
+          {{ initial.activity.label }} {{ initial.activity.date }}
+        </button>
+        <button :aria-pressed="issueSelected && date === initial.issueDate" @click="pickDate(true)">开票日 {{ initial.issueDate }}</button>
+      </div>
+      <div class="pair">
+        <label class="field">日期<input v-model="date" type="date"></label>
+        <div class="field">类别<LedgerSelect v-model="category" label="类别" placeholder="未分类"/></div>
+      </div>
+      <div class="quick">
+        <button v-for="item in quick" :key="item.id" :aria-pressed="category === item.id" @click="category = item.id">
+          <IconMark :icon="item.icon" :custom-icons="l.icons"/><span>{{ item.name }}</span>
+        </button>
+      </div>
+      <label class="field">备注<input v-model="remark" placeholder="例如，车站 → 酒店" autocomplete="off"></label>
+      <input ref="fileInput" type="file" hidden accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" @change="attach">
+      <div v-if="invoiceId" class="attachment">
+        <div class="line"><button class="file-link grow" :disabled="busy || !file" @click="preview = true"><Glyph name="file"/><span>{{ file?.fileName || '发票文件缺失' }}</span></button>
+        </div>
+        <div v-if="file" class="line claim-state">
+          <span>报销状态</span>
+          <div class="switches" role="group" aria-label="报销状态">
+            <button :aria-pressed="!reimbursed" :disabled="busy" @click="draftStatus = false">待报销</button>
+            <button :aria-pressed="reimbursed" :disabled="busy" @click="draftStatus = true">已报销</button>
+          </div>
+        </div>
+        <small v-if="shared">保存后，所有关联这张发票的账单将共用该状态。</small>
+        <div class="actions">
+          <button v-if="file" class="link" :disabled="busy" @click="preview = true">预览</button>
+          <button class="link" :disabled="busy" @click="fileInput?.click()">更换发票</button>
+          <button class="link danger" :disabled="busy" @click="detach">移除发票</button>
+          <button v-if="!bill" class="link" :disabled="busy" @click="splitting = true; error = ''">按明细拆开</button>
+        </div>
+      </div>
+      <button v-else class="drop" :disabled="busy" @click="fileInput?.click()"><Glyph name="link"/>添加发票 <small>PDF、PNG、JPG</small></button>
+      <small>在此添加或更换发票仅保存附件，不自动解析。</small>
+      <div v-if="duplicates.length" class="warn">这张发票已入账，仍可保存。查看已有账单
+        <button v-for="b in duplicates" :key="b.id" class="link" @click="l.edit(b)">{{ b.date }} · {{ money(b.amountFen) }}</button>
+      </div>
+    </template>
+    <template #footer>
+      <p v-if="conflict" class="warn" role="alert">这笔账单已在其他窗口或设备修改或删除。当前草稿已保留，请核对后重新打开账单。</p>
+      <p v-else-if="error" class="error" role="alert">{{ error }}</p>
+      <button v-if="conflict" @click="l.close">关闭草稿</button>
+      <template v-else-if="deleting">
+        <button :disabled="busy" @click="deleting = false">取消</button><button class="danger" :disabled="busy" @click="remove">确认删除</button>
+      </template>
+      <template v-else>
+        <button v-if="bill" class="danger bare" :disabled="busy" @click="deleting = true"><Glyph name="trash"/>删除</button>
+        <button :disabled="busy" @click="l.close">取消</button>
+        <button class="primary" :disabled="busy" @click="save()">{{ busy ? '处理中…' : '保存' }}</button>
+      </template>
+    </template>
+  </Sheet>
 </template>

@@ -98,11 +98,23 @@ describe("matchText", () => {
     })
   })
 
-  it("matches 打车 to travel with the sample rule", () => {
-    assert.deepEqual(matchText("打车", [sampleTravelRule()], sampleCategories()), {
+  it("distinguishes travel modes and common reimbursement categories", () => {
+    const cases = {
+      "交通运输服务 铁 路 电 子 客 票":"rail", "中国铁路祝您旅途愉快":"rail",
+      "航空运输电子客票行程单":"flight", "地铁集团 旅客运输服务":"metro",
+      "出租汽车客运服务 到达地 高铁站 地铁站":"taxi", "打车":"taxi",
+      "汽车服务有限公司 *交通运输服务*交通运输":"taxi", "长途客运":"intercity",
+      "*电信服务*通信服务费":"phone", "*生产生活服务*收派服务费":"post",
+      "住宿服务 客房费":"hotel", "办公用品":"daily", "餐饮服务 午餐":"lunch",
+      "差旅补贴":"allowance", "无匹配项目":"",
+    }
+    for (const [text,id] of Object.entries(cases)) {
+      assert.equal(matchText(text, [sampleTravelRule()], sampleCategories()).categoryId, id, text)
+    }
+    assert.deepEqual(matchText("高德打车", [sampleTravelRule()], sampleCategories()), {
       level: "global",
       ruleId: "rule-travel",
-      categoryId: "travel",
+      categoryId: "taxi",
     })
   })
 

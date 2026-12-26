@@ -19,18 +19,19 @@ interface ListRead<T> {
 }
 
 export function normalizeSettings(raw: unknown, file: string): { value: Settings, issues: ReadIssue[] } {
-  if (raw == null) return { value: { budgetFen: null }, issues: [] }
+  const value: Settings = { budgetFen: null, invoiceDate: "actual" }
+  if (raw == null) return { value, issues: [] }
   if (!isRecord(raw)) {
-    return { value: { budgetFen: null }, issues: [{ file, reason: "设置不是对象" }] }
+    return { value, issues: [{ file, reason: "设置不是对象" }] }
   }
-  if (!("budgetFen" in raw) || raw.budgetFen == null) {
-    return { value: { budgetFen: null }, issues: [] }
-  }
+  if (raw.invoiceDate === "issue") value.invoiceDate = "issue"
   const amount = raw.budgetFen
+  if (amount == null) return { value, issues: [] }
   if (typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0) {
-    return { value: { budgetFen: amount }, issues: [] }
+    value.budgetFen = amount
+    return { value, issues: [] }
   }
-  return { value: { budgetFen: null }, issues: [{ file, reason: "预算不是非负整数分" }] }
+  return { value, issues: [{ file, reason: "预算不是非负整数分" }] }
 }
 
 export function normalizeCategories(raw: unknown, file: string): ListRead<Category> {
@@ -69,19 +70,23 @@ export function normalizeMonths(raw: unknown, file: string): { value: string[], 
 
 export interface InvoiceIndexRow {
   id: string
+  reimbursed: boolean
   contentHash: string
   invoiceNumber: string
   fileName: string
   mime: string
 }
 
-/** 发票索引只保留查重和列清单需要的字段 */
+/** 报销状态只存索引，共用同一发票的账单始终引用同一个状态 */
 export function normalizeInvoiceIndex(
   raw: unknown,
   file: string,
 ): { value: InvoiceIndexRow[], issues: ReadIssue[], broken: boolean } {
   const list = listDocument(raw, "invoices", file)
   if (list.broken) return { value: [], issues: list.issues, broken: true }
+  if (raw != null && (!isRecord(raw) || !Array.isArray(raw.invoices))) {
+    return { value: [], issues: [{ file, reason: "发票索引缺少列表" }], broken: true }
+  }
   const value: InvoiceIndexRow[] = []
   const seen = new Set<string>()
   for (const item of list.items) {
@@ -90,10 +95,17 @@ export function normalizeInvoiceIndex(
       continue
     }
     const id = text(item, "id")
-    if (!id || seen.has(id)) continue
+    if (!/^[a-zA-Z0-9_-]+$/.test(id) || seen.has(id) || id === "index") {
+      list.issues.push({ file, reason: "发票 ID 无效或重复" })
+      continue
+    }
     seen.add(id)
+    if ("reimbursed" in item && typeof item.reimbursed !== "boolean") {
+      list.issues.push({file,reason:"发票报销状态无效"})
+    }
     value.push({
       id,
+      reimbursed: item.reimbursed === true,
       contentHash: text(item, "contentHash"),
       invoiceNumber: text(item, "invoiceNumber"),
       fileName: text(item, "fileName"),

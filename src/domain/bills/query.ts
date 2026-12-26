@@ -36,12 +36,12 @@ export interface BillSummary {
 
 /**
  * 在已载入的账单上筛选，不读文件
- * text 只匹配备注、账单自身类别名、发票号码，大小写不敏感；发票抽出的正文不参与
+ * text 匹配备注、账单自身类别名、发票号码和文件名，大小写不敏感；发票抽出的正文不参与
  */
 export function searchBills(
   bills: readonly Bill[],
   categories: readonly Category[],
-  invoices: readonly InvoiceMeta[],
+  invoices: readonly Pick<InvoiceMeta, "id" | "invoiceNumber" | "fileName">[],
   query: BillQuery,
 ): Bill[] {
   const accepted = query.categoryId
@@ -54,7 +54,7 @@ export function searchBills(
     categoryNames = new Map<string, string>()
     for (const category of categories) categoryNames.set(category.id, category.name)
     invoiceNumbers = new Map<string, string>()
-    for (const invoice of invoices) invoiceNumbers.set(invoice.id, invoice.invoiceNumber)
+    for (const invoice of invoices) invoiceNumbers.set(invoice.id, (invoice.invoiceNumber + " " + invoice.fileName).toLowerCase())
   }
   const matched: Bill[] = []
   for (const bill of bills) {
@@ -77,7 +77,7 @@ export function searchBills(
 export function summarize(
   bills: readonly Bill[],
   categories: readonly Category[],
-  invoices: readonly InvoiceMeta[],
+  invoices: readonly Pick<InvoiceMeta, "id" | "invoiceNumber" | "fileName">[],
   query: BillQuery,
 ): BillSummary {
   const matched = searchBills(bills, categories, invoices, query)

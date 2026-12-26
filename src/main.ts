@@ -1,13 +1,13 @@
-import { getBackend, openTab, type Plugin } from "siyuan"
+import { openTab, saveExportFile, type Plugin } from "siyuan"
 import { detectEnv } from "@/env"
 import { LedgerRepository } from "@/storage/repository.ts"
-import { SiyuanStorage } from "@/storage/siyuan.ts"
-import { mountLedger, unmountAll, unmountLedger } from "@/app/mount.ts"
+import { putBytes, SiyuanStorage } from "@/storage/siyuan.ts"
+import { mountLedger, refreshLedger, unmountAll, unmountLedger } from "@/app/mount.ts"
 
 const TAB_TYPE = "main"
 const DOCK_ID = "main"
 const TOP_BAR_ID = "open"
-const MARK = `<svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M6 3h8l4 4v14H6z"/><path fill="none" stroke="currentColor" stroke-width="1.8" d="M14 3v4h4M8 12h8M8 16h5"/></svg>`
+const MARK = "iconLedgerInvoiceBook"
 
 let plugin: Plugin | null = null
 
@@ -27,23 +27,27 @@ export function getPlugin(): Plugin {
 /** 页签和停靠栏在同步段注册，不能放到 await 后面 */
 export function init(bound: Plugin) {
   bindPlugin(bound)
+  bound.addIcons(`<symbol id="${MARK}" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" d="M4 6a3 3 0 0 1 3-3h11v5H6a2 2 0 0 1-2-2Zm0 0v12a3 3 0 0 0 3 3h13V8h-2m2 5h-5v4h5"/></symbol>`)
   const repo = new LedgerRepository(new SiyuanStorage(bound))
   const mobile = detectEnv().isMobile
-  if (getBackend() === "android") {
+  if (mobile) {
     bound.addDock({
       id: DOCK_ID,
       type: TAB_TYPE,
       data: {},
       config: {
         position: "LeftTop",
-        size: { width: 280, height: 0 },
+        size: { width: 360, height: 0 },
         icon: MARK,
         title: "账票本",
         show: true,
         index: 0,
       },
       init() {
-        mountLedger(this.element, { mobile: true, repo })
+        mountLedger(this.element, { mobile: true, repo, saveFile: exportMobile })
+      },
+      update() {
+        refreshLedger(this.element)
       },
       destroy() {
         unmountLedger(this.element)
@@ -75,6 +79,15 @@ export function init(bound: Plugin) {
       })
     },
   })
+}
+
+/** 移动 WebView 交给思源原生文件选择器保存，不依赖 blob 下载。 */
+async function exportMobile(bytes: Uint8Array, name: string) {
+  const filename = crypto.randomUUID().slice(0, 8) + "-" + name
+  await putBytes("/temp/export/" + filename, bytes)
+  const result = await saveExportFile("/export/" + filename) as unknown as {status: string} | undefined
+  if (result?.status === "error") throw new Error("保存失败，请检查存储权限")
+  if (result?.status === "canceled") throw new Error("已取消保存")
 }
 
 export function destroy() {

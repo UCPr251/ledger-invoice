@@ -5,9 +5,32 @@ import { MoneyError } from "../../src/domain/money/money.ts"
 import { MemoryStorage } from "../../src/storage/memory.ts"
 import { LedgerRepository } from "../../src/storage/repository.ts"
 
-const SAMPLE_IDS = ["meal", "breakfast", "lunch", "dinner", "travel", "daily", "home", "wage"]
+const SAMPLE_IDS = ["meal", "breakfast", "lunch", "dinner", "travel", "intercity", "rail", "flight", "local", "taxi", "metro", "daily", "home", "wage", "hotel", "phone", "post", "allowance"]
 
 describe("bill files", () => {
+  it("limits known writes to touched months, and re-reads all months on external refresh", async () => {
+    const port = new MemoryStorage()
+    const repo = new LedgerRepository(port)
+    const october = bill("oct","expense","2026-10-03",300,"meal")
+    const november = bill("nov","expense","2026-11-04",400,"meal")
+    await repo.saveBill(october,null)
+    port.reads.length = 0
+    await repo.saveBill(november,null)
+    assert.deepEqual(monthFiles(port.reads),["bills/2026-11.json"])
+    const before = (await repo.loadBills()).value
+    port.reads.length = 0
+    await repo.saveBill({...november,amountFen:500},november)
+    assert.deepEqual(monthFiles(port.reads),["bills/2026-11.json"])
+    port.reads.length = 0
+    const updated = await repo.loadBills(undefined,{bills:before,changed:new Set(["2026-11"])})
+    assert.deepEqual(monthFiles(port.reads),["bills/2026-11.json"])
+    assert.deepEqual(updated.value.map(b => b.amountFen),[300,500])
+    await port.write("bills/2026-10.json",{bills:[{...october,amountFen:600}]})
+    assert.equal((await repo.loadBills()).value[0].amountFen,600)
+    await port.remove("bills/2026-11.json")
+    await assert.rejects(repo.saveBill({...november,id:"new"},null),/月份文件缺失/)
+    await assert.rejects(repo.saveSplit([november]),/月份文件缺失/)
+  })
   it("writes only the bill month and drops the bill from the previous month", async () => {
     const port = new MemoryStorage()
     const repo = new LedgerRepository(port)
@@ -174,7 +197,7 @@ describe("bill files", () => {
     const november = await repo.searchBills({ from: "2026-11-01", to: "2026-11-30", text: "ab-11" })
     assert.deepEqual(november.value.map((item) => item.id), ["nov-breakfast"])
     assert.deepEqual(monthFiles(port.reads), ["bills/2026-11.json"])
-    assert.equal(port.reads.includes("invoices/inv-nov.json"), true)
+    assert.deepEqual(port.reads.filter(path => path.startsWith("invoices/")), ["invoices/index.json"])
     assert.equal(port.reads.includes("invoices/inv-oct.json"), false)
     assert.equal(port.reads.includes("invoices/inv-dec.json"), false)
     assert.equal(port.reads.includes("invoices/unused.json"), false)
@@ -259,17 +282,17 @@ describe("categories and rules", () => {
     assert.equal(byId.get("home")?.icon, "home")
     assert.equal(byId.get("wage")?.icon, "income")
     assert.equal(byId.get("travel")?.icon, "travel")
-    const pattern = byId.get("travel")?.matchPattern ?? ""
-    assert.equal(pattern, "交通|客运|出租|打车")
-    for (const word of ["交通", "客运", "出租", "打车"]) assert.match(word, new RegExp(pattern))
+    assert.equal(byId.get("rail")?.parentId, "intercity")
+    assert.equal(byId.get("taxi")?.parentId, "local")
+    assert.ok(first.value.every(item => !!item.matchPattern))
     assert.equal(port.writes.includes("icons.json"), false)
 
     const rules = await repo.loadRules()
     assert.equal(rules.value.length, 1)
     assert.equal(rules.value[0]?.id, "rule-travel")
-    assert.equal(rules.value[0]?.categoryId, "travel")
+    assert.equal(rules.value[0]?.categoryId, "taxi")
     assert.equal(rules.value[0]?.enabled, true)
-    assert.equal(rules.value[0]?.pattern, pattern)
+    assert.doesNotMatch("铁路旅客运输服务", new RegExp(rules.value[0].pattern))
 
     const writes = port.writes.length
     await repo.loadCategories()
@@ -318,6 +341,39 @@ describe("categories and rules", () => {
     assert.deepEqual(failed.value, [])
     assert.equal(failed.issues[0]?.file, "categories.json")
     assert.equal(broken.writes.length, brokenWrites)
+  })
+
+  it("upgrades only legacy defaults once and respects edits and subsequent deletions", async () => {
+    const port = new MemoryStorage(), repo = new LedgerRepository(port)
+    const old = "交通|客运|出租|打车"
+    const meal = {...category("meal","餐饮",null),matchPattern:"自定义"}
+    const custom = category("user","旅行险","travel")
+    await port.write("categories.json",{version:1,categories:[
+      meal, custom, {...category("travel","出行",null),matchPattern:old},
+      {...category("rail","火车票","travel"),matchPattern:"铁路电子客票|铁路旅客"},
+    ]})
+    const rule = {id:"mine",categoryId:"user",enabled:true,pattern:"保险",sort:0}
+    await repo.saveRules([rule,{id:"rule-travel",categoryId:"travel",enabled:true,pattern:old,sort:1}])
+    const loaded = (await repo.loadCategories()).value
+    assert.deepEqual(loaded.slice(0,2),[meal,custom])
+    assert.equal(loaded.find(c => c.id === "rail")?.parentId,"intercity")
+    assert.equal(loaded.find(c => c.id === "phone")?.name,"话费")
+    assert.equal(loaded.find(c => c.id === "post")?.name,"快递")
+    const rules = (await repo.loadRules()).value
+    assert.deepEqual(rules[0],rule)
+    assert.equal(rules[1].categoryId,"taxi")
+    await repo.saveCategories(loaded.filter(c => c.id !== "post"))
+    assert.ok(!(await repo.loadCategories()).value.some(c => c.id === "post"))
+  })
+
+  it("persists invoice date preference independently of budget changes", async () => {
+    const port = new MemoryStorage(), repo = new LedgerRepository(port)
+    await port.write("settings.json",{version:1,budgetFen:2500})
+    assert.equal((await repo.loadSettings()).value.invoiceDate,"actual")
+    await repo.saveSettings({invoiceDate:"issue"})
+    assert.equal((await repo.loadSettings()).value.budgetFen,2500)
+    await repo.saveSettings({budgetFen:null})
+    assert.deepEqual((await repo.loadSettings()).value,{budgetFen:null,invoiceDate:"issue"})
   })
 
   it("replaces settings, icons and rules as whole files", async () => {

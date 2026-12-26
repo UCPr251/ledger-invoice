@@ -1,59 +1,62 @@
 <script setup lang="ts">
-import { computed, ref } from "vue"
+import { onBeforeUnmount, onMounted, provide, ref, watch } from "vue"
+import { createLedger, ledgerKey, type SaveFile } from "@/app/ledger.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
-import BillBoard from "@/views/BillBoard.vue"
-import CategoryBoard from "@/views/CategoryBoard.vue"
-import DataBoard from "@/views/DataBoard.vue"
-import InvoiceBoard from "@/views/InvoiceBoard.vue"
-import IconLibrary from "@/views/IconLibrary.vue"
 import MonthBoard from "@/views/MonthBoard.vue"
-import TryMatch from "@/views/TryMatch.vue"
+import BillBoard from "@/views/BillBoard.vue"
+import InvoiceBoard from "@/views/InvoiceBoard.vue"
+import ManageBoard from "@/views/ManageBoard.vue"
+import BillSheet from "@/components/BillSheet.vue"
+import Glyph from "@/components/Glyph.vue"
 
-const props = defineProps<{
-  mobile: boolean
-  repo: LedgerRepository
-}>()
-
+const props = defineProps<{ mobile: boolean, repo: LedgerRepository, saveFile?: SaveFile }>()
+const l = createLedger(props.repo, props.saveFile)
+provide(ledgerKey, l)
 const pages = [
-  { id: "month", label: "本月" },
-  { id: "bills", label: "账单" },
-  { id: "categories", label: "类别" },
-  { id: "try", label: "试一试" },
-  { id: "icons", label: "图标" },
-  { id: "invoices", label: "发票" },
-  { id: "data", label: "数据" },
+  { id: "month", label: "本月" }, { id: "bills", label: "账单" }, { id: "invoices", label: "发票" }, { id: "manage", label: "管理" },
 ] as const
-
-type PageId = typeof pages[number]["id"]
-
-const page = ref<PageId>("month")
-const currentLabel = computed(() => pages.find((item) => item.id === page.value)?.label ?? "")
+const picker = ref<HTMLInputElement>()
+const scroll = ref<HTMLElement>()
+watch(() => l.page, () => { scroll.value?.scrollTo(0, 0) })
+onMounted(l.refresh)
+onBeforeUnmount(l.dispose)
+defineExpose({
+  refresh: l.refresh,
+})
 </script>
-
 <template>
-  <div class="ledger" :class="{ 'is-mobile': props.mobile }">
-    <nav class="nav" aria-label="账票本">
-      <button
-        v-for="item in pages"
-        :key="item.id"
-        type="button"
-        class="nav__item"
-        :class="{ 'is-current': page === item.id }"
-        :aria-current="page === item.id ? 'page' : undefined"
-        @click="page = item.id"
-      >{{ item.label }}</button>
-    </nav>
-    <div class="ledger__body">
-      <MonthBoard v-if="page === 'month'" :repo="props.repo" :mobile="props.mobile" />
-      <BillBoard v-else-if="page === 'bills'" :repo="props.repo" :mobile="props.mobile" />
-      <CategoryBoard v-else-if="page === 'categories'" :repo="props.repo" :mobile="props.mobile" />
-      <TryMatch v-else-if="page === 'try'" :repo="props.repo" />
-      <IconLibrary v-else-if="page === 'icons'" :repo="props.repo" :mobile="props.mobile" />
-      <InvoiceBoard v-else-if="page === 'invoices'" :repo="props.repo" />
-      <DataBoard v-else-if="page === 'data'" :repo="props.repo" />
-      <section v-else class="sheet">
-        <h1>{{ currentLabel }}</h1>
-      </section>
-    </div>
+  <div class="ledger" :class="{ 'is-mobile': mobile }">
+    <header class="appbar">
+      <div class="brand"><span><Glyph name="book"/></span>账票本</div>
+      <nav aria-label="账票本">
+        <template v-for="item in pages" :key="item.id">
+          <button v-if="item.id === 'invoices'" class="add-mobile" :disabled="!l.ready || !!l.error || l.importing" @click="l.edit()">
+            <span><Glyph name="plus"/></span>记一笔
+          </button>
+          <button :aria-current="l.page === item.id ? 'page' : undefined" @click="l.page !== item.id && l.navigate(item.id)">
+            <Glyph :name="item.id"/>{{ item.label }}
+          </button>
+        </template>
+      </nav>
+      <div class="actions">
+        <input ref="picker" type="file" hidden accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" @change="l.recognize">
+        <button class="attach" :disabled="!l.ready || !!l.error || l.importing" @click="picker?.click()"><Glyph name="upload"/>{{ l.importing ? '读取中…' : '挂票记账' }}</button>
+        <button class="primary add-desktop" :disabled="!l.ready || !!l.error || l.importing" @click="l.edit()"><Glyph name="plus"/>记一笔</button>
+      </div>
+    </header>
+    <main ref="scroll">
+      <div class="wrap">
+        <div v-if="l.error" class="error line" role="alert">{{ l.error }}<button @click="l.refresh">重试</button></div>
+        <div v-if="!l.ready && !l.error" class="skeleton" role="status">正在读取账本…</div>
+        <template v-if="l.ready && !l.error">
+          <MonthBoard v-if="l.page === 'month'"/>
+          <BillBoard v-else-if="l.page === 'bills'"/>
+          <InvoiceBoard v-else-if="l.page === 'invoices'"/>
+          <ManageBoard v-else/>
+        </template>
+      </div>
+    </main>
+    <BillSheet v-if="l.editor" :key="l.editor.bill?.id || 'new'" :bill="l.editor.bill" :seed="l.editor.seed"/>
+    <div v-if="l.toast" class="li-toast" role="status">{{ l.toast }}</div>
   </div>
 </template>

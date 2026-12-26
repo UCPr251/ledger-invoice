@@ -52,7 +52,7 @@ export function prepareCustomIcon(
   return { ok: true, icon: { name: trimmed, svg: cleaned.svg } }
 }
 
-/** 空字符串、一个字素（一个 emoji 算一个）或已有图标名；其余名称视为缺失 */
+/** 空字符串、单个 emoji 或已有图标名，禁止用单字母绕开图标库。 */
 export function classifyCategoryIcon(
   icon: string,
   customNames: readonly string[],
@@ -61,7 +61,7 @@ export function classifyCategoryIcon(
   if (builtinIconList.some((item) => item.name === icon) || customNames.includes(icon)) return "named"
   let count = 0
   for (const _ of graphemes.segment(icon)) count += 1
-  if (count === 1) return "glyph"
+  if (count === 1 && /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(icon)) return "glyph"
   return "missing"
 }
 
@@ -96,10 +96,9 @@ function cleanElement(element: Element): void {
 
 function strippedAttribute(name: string, value: string): boolean {
   const lower = name.toLowerCase()
-  if (lower.startsWith("on") || lower === "href" || lower.endsWith(":href")) return true
-  if (lower !== "style") return false
-  const body = value.toLowerCase()
-  return body.includes("url(") || body.includes("javascript:") || body.includes("expression(")
+  if (lower.startsWith("on") || lower === "href" || lower.includes(":")) return true
+  if (lower === "style" || lower === "class" || lower === "id" || lower === "tabindex") return true
+  return /url\s*\(|javascript:|expression\s*\(|\\/i.test(value)
 }
 
 function tagName(node: Element): string {

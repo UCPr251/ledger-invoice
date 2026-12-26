@@ -4,9 +4,7 @@ import { assertRelativeStoragePath } from "./paths.ts"
 
 /**
  * 思源私有目录适配器
- * 读取前清掉 Plugin.data 里的同名缓存，否则文件缺失时可能返回旧内容而不是空字符串
- * saveData / removeData 兑现后仍要看 code，0 才是成功
- * 二进制经 /api/file 读写，路径落在 petal 插件目录下
+ * 直接读取内核响应，区分缺少文件和临时读取错误，避免 loadData 回退为空。
  */
 export class SiyuanStorage implements StoragePort {
   private readonly plugin: Plugin
@@ -17,10 +15,9 @@ export class SiyuanStorage implements StoragePort {
     this.root = `/data/storage/petal/${plugin.name}/`
   }
 
-  read(name: string): Promise<unknown> {
-    const cache = this.plugin.data
-    if (cache && typeof cache === "object") delete cache[name]
-    return this.plugin.loadData(name)
+  async read(name: string): Promise<unknown> {
+    const response = await this.get(name)
+    return response ? response.json() : ""
   }
 
   async write(name: string, data: unknown): Promise<void> {
@@ -43,7 +40,7 @@ export class SiyuanStorage implements StoragePort {
     throw new Error(msg || `删除失败: ${name}`)
   }
 
-  async readBytes(name: string): Promise<Uint8Array | null> {
+  private async get(name: string) {
     assertRelativeStoragePath(name)
     const path = `${this.root}${name}`
     const response = await fetch("/api/file/getFile", {
@@ -51,33 +48,23 @@ export class SiyuanStorage implements StoragePort {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path }),
     })
-    if (!response.ok) return null
-    const type = response.headers.get("content-type") ?? ""
-    if (type.includes("application/json")) return null
-    const buf = await response.arrayBuffer()
-    return new Uint8Array(buf)
+    if (response.status === 200) return response
+    if (response.status === 202) {
+      const failure = await response.json() as {code: number, msg?: string}
+      if (failure.code === 404) return null
+      throw new Error(failure.msg || "读取失败 " + name)
+    }
+    throw new Error("读取失败 " + name + " (HTTP " + response.status + ")")
+  }
+
+  async readBytes(name: string): Promise<Uint8Array | null> {
+    const response = await this.get(name)
+    return response ? new Uint8Array(await response.arrayBuffer()) : null
   }
 
   async writeBytes(name: string, data: Uint8Array): Promise<void> {
     assertRelativeStoragePath(name)
-    const path = `${this.root}${name}`
-    const body = new FormData()
-    body.append("path", path)
-    body.append("isDir", "false")
-    body.append("modTime", String(Date.now()))
-    const copy = new Uint8Array(data.length)
-    copy.set(data)
-    body.append("file", new Blob([copy]))
-    const response = await fetch("/api/file/putFile", { method: "POST", body })
-    if (response.ok) return
-    let msg = ""
-    try {
-      const json = await response.json() as { msg?: string }
-      msg = json.msg ?? ""
-    } catch {
-      // 非 JSON 应答
-    }
-    throw new Error(msg || `保存失败: ${name}`)
+    await putBytes(this.root + name, data)
   }
 
   async removeBytes(name: string): Promise<void> {
@@ -93,4 +80,15 @@ export class SiyuanStorage implements StoragePort {
     throw new Error(json.msg || `删除失败: ${name}`)
   }
 
+}
+
+export async function putBytes(path: string, data: Uint8Array) {
+  const body = new FormData()
+  body.append("path", path)
+  body.append("isDir", "false")
+  body.append("modTime", String(Date.now()))
+  body.append("file", new Blob([data.slice()]), path.split("/").pop())
+  const response = await fetch("/api/file/putFile", { method: "POST", body })
+  const json = await response.json() as { code?: number, msg?: string }
+  if (!response.ok || json.code !== 0) throw new Error(json.msg || "文件保存失败")
 }

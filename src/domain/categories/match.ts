@@ -78,10 +78,16 @@ export function matchText(
   rules: readonly Rule[],
   categories: readonly Category[],
 ): TextMatch {
+  // PDF.js 会在逐字排版的汉字之间插入空格。保留原文供自定义正则匹配。
+  const joined = text.replace(/([\u3400-\u9fff])\s+(?=[\u3400-\u9fff])/g, "$1")
+  const matches = (pattern: string) => {
+    if (!pattern || !isValidPattern(pattern)) return false
+    const regex = new RegExp(pattern)
+    return regex.test(text) || (joined !== text && regex.test(joined))
+  }
   const enabled = rules.filter((rule) => rule.enabled).slice().sort((left, right) => left.sort - right.sort)
   for (const rule of enabled) {
-    if (!isValidPattern(rule.pattern)) continue
-    if (new RegExp(rule.pattern).test(text)) {
+    if (matches(rule.pattern)) {
       return { level: "global", ruleId: rule.id, categoryId: rule.categoryId }
     }
   }
@@ -91,16 +97,15 @@ export function matchText(
   })
   for (const item of ordered) {
     const pattern = item.category.matchPattern
-    if (!pattern || !isValidPattern(pattern)) continue
-    if (new RegExp(pattern).test(text)) {
+    if (matches(pattern)) {
       return { level: "pattern", ruleId: "", categoryId: item.category.id }
     }
   }
-  const haystack = text.toLowerCase()
+  const haystack = joined.toLowerCase(), original = text.toLowerCase()
   for (const item of ordered) {
     const name = item.category.name.trim()
     if (!name) continue
-    if (haystack.includes(name.toLowerCase())) {
+    if (haystack.includes(name.toLowerCase()) || (text !== joined && original.includes(name.toLowerCase()))) {
       return { level: "name", ruleId: "", categoryId: item.category.id }
     }
   }

@@ -1,9 +1,19 @@
-import { MoneyError, parseYuanToFen } from "../money/money.ts"
+import { addFen, MoneyError, parseYuanToFen } from "../money/money.ts"
+import type { InvoiceDatePreference } from "../model.ts"
+
+export interface InvoiceActivity {
+  date: string
+  label: string
+  lastDate?: string
+}
 
 export interface ParsedInvoice {
   invoiceNumber: string
   issueDate: string
   totalFen: number | null
+  activity?: InvoiceActivity
+  railFare?: boolean
+  multiple?: boolean
 }
 
 export interface InvoiceSplitLine {
@@ -16,25 +26,78 @@ function normalizeText(text: string): string {
   return text.replace(/\s+/g, " ").trim()
 }
 
+function calendarDate(match: RegExpMatchArray | null) {
+  if (!match) return ""
+  const date = [match[1], match[2].padStart(2,"0"), match[3].padStart(2,"0")].join("-")
+  const time = new Date(date + "T00:00:00Z")
+  return Number.isFinite(time.getTime()) && time.toISOString().startsWith(date) ? date : ""
+}
+
+/** 支付凭据优先于服务日期。只在客运表格中读取无标签的逐段行程日期。 */
+function findActivity(norm: string, compact: string): InvoiceActivity | undefined {
+  const fields = [
+    ["支付|付款|收款|实付|扣款", "支付日"], ["缴费|交费|充值", "缴费日"],
+    ["交易", "交易日"], ["消费|发生|用餐", "消费日"], ["乘车|出行|上车", "出行日"],
+    ["乘机|起飞", "乘机日"], ["寄件|收寄|揽收", "寄件日"], ["入住", "入住日"],
+  ]
+  for (const [field, label] of fields) {
+    const regex = new RegExp("(?:" + field + ")(?:成功)?(?:日期|时间|日)[：:]?(\\d{4})[年./-](\\d{1,2})[月./-](\\d{1,2})")
+    const date = calendarDate(regex.exec(compact))
+    if (date) return { date, label }
+  }
+  if (compact.includes("铁路电子客票")) {
+    const date = calendarDate(/(\d{4})年(\d{1,2})月(\d{1,2})日\d{1,2}[:：]\d{2}开/.exec(compact))
+    if (date) return { date, label: "乘车日" }
+  }
+  if (compact.includes("出行日期") && /旅客运输|交通运输|客运服务/.test(compact)) {
+    const dates = [...norm.matchAll(/(?:^|\s)(\d{4})-(\d{2})-(\d{2})(?=\s|$)/g)]
+      .filter(m => !/开\s*票\s*日\s*期\s*[:：]?\s*$/.test(norm.slice(0, m.index)))
+      .map(calendarDate).filter(Boolean).sort()
+    const date = dates[0], lastDate = dates.at(-1)
+    if (date) return date === lastDate ? {date, label:"出行日"} : {date, label:"最早出行日", lastDate}
+  }
+}
+
+export function preferredInvoiceDate(parsed: ParsedInvoice, preference: InvoiceDatePreference) {
+  const actual = parsed.activity?.date ?? ""
+  return preference === "issue" ? parsed.issueDate || actual : actual || parsed.issueDate
+}
+
 /**
  * 从 PDF 全文识别发票号码、开票日期与价税合计
  * 不认出的字段留空，totalFen 为 null 表示没抽到合法金额
  */
 export function parseInvoiceText(text: string): ParsedInvoice {
+  if (text.includes("\f")) {
+    const pages = text.split("\f").map(parseInvoiceText)
+    const numbers = new Set(pages.map(page => page.invoiceNumber).filter(Boolean))
+    if (numbers.size > 1) {
+      // 多张发票不能将第一页的号码与其他页的总额组合成一张。
+      return { invoiceNumber: "", issueDate: "", totalFen: null, multiple: true }
+    }
+  }
   const norm = normalizeText(text)
   let invoiceNumber = ""
-  const labeled = /发票号码[：:\s]*(\d{8,})/.exec(norm)
+  const labeled = /发\s*票\s*号\s*码[：:\s]*(\d{8,})/.exec(norm)
   if (labeled) invoiceNumber = labeled[1]
   else {
-    const digits = norm.match(/\d{18,22}/g)
-    if (digits && digits.length > 0) invoiceNumber = digits[0]
+    // 数电票常把字段名和对应值分开输出，避免将 18 位税号当作票号。
+    invoiceNumber = /(?:^|\D)(\d{20})(?!\d)/.exec(norm)?.[1] ?? ""
   }
-  let issueDate = ""
-  const dated = /(\d{4})年(\d{1,2})月(\d{1,2})日/.exec(norm)
-  if (dated) {
-    issueDate = `${dated[1]}-${dated[2].padStart(2, "0")}-${dated[3].padStart(2, "0")}`
+  const compact = norm.replace(/\s/g, "")
+  const activity = findActivity(norm, compact)
+  const dated = /开票日期[：:]?(\d{4})[年./-](\d{1,2})[月./-](\d{1,2})/.exec(compact)
+  const issueDate = calendarDate(dated ?? (activity && !compact.includes("开票日期")
+    ? null : /(\d{4})年(\d{1,2})月(\d{1,2})日/.exec(compact)))
+  const result: ParsedInvoice = { invoiceNumber, issueDate, totalFen: totalFenFromText(norm) }
+  if (activity) result.activity = activity
+  if (compact.includes("铁路电子客票") && compact.includes("票价") && !compact.includes("价税合计")) {
+    result.railFare = true
+    // 铁路电子客票的金额可能在整页文本末尾，与“票价”标签相隔很远。
+    const prices = currencyAmounts(compact.replace(/(\d)[,，](?=\d{3}[.,，])/g, "$1"))
+    if (prices.length === 1) result.totalFen = prices[0]
   }
-  return { invoiceNumber, issueDate, totalFen: totalFenFromText(norm) }
+  return result
 }
 
 const CAPITAL_DIGIT: Record<string, number> = {
@@ -61,12 +124,13 @@ const CAPITAL_UNIT: Record<string, number> = {
  * 文本流常把不含税的合计金额、税额排在价税合计小写前面，不能取标签后第一个 ¥
  */
 function totalFenFromText(norm: string): number | null {
-  const compact = norm.replace(/ /g, "")
+  const compact = norm.replace(/ /g, "").replace(/(\d)[,，](?=\d{3}(?:[,.，]))/g, "$1")
   const amounts = currencyAmounts(compact)
   const capital = capitalTotalFen(compact, amounts)
   if (capital !== null) return capital
-  const totalMatch = /价税合计[^¥￥]*[¥￥](\d+\.\d{2})/.exec(compact)
-    ?? /[（(]小写[）)][^¥￥]*[¥￥](\d+\.\d{2})/.exec(compact)
+  // 没有可核对的大写金额时，只接受紧邻标签的金额。不能跨过合计栏猜测。
+  const totalMatch = /[（(]小写[）)][：:]?[¥￥](\d+\.\d{2})(?![¥￥])/.exec(compact)
+    ?? /价税合计[：:]?[¥￥](\d+\.\d{2})(?![¥￥])/.exec(compact)
   if (!totalMatch) return null
   try {
     return parseYuanToFen(totalMatch[1])
@@ -193,7 +257,7 @@ function travelLegs(text: string): TravelLeg[] {
   const fee = norm.indexOf("费")
   const slice = fee >= 0 ? norm.slice(fee) : norm
   const legs: TravelLeg[] = []
-  const row = /(\d{4}-\d{2}-\d{2})\s+([^0-9*]+?)\s+([^0-9]+?)\s+无\s+其他/g
+  const row = /(\d{4}-\d{2}-\d{2})\s+(\S+)\s+(.+?)\s+无\s+其他/g
   let match: RegExpExecArray | null
   while ((match = row.exec(slice)) !== null) {
     const from = match[2].trim()
@@ -226,14 +290,14 @@ export function splitInvoiceLines(text: string, totalFen: number): InvoiceSplitL
   if (lines > 1) {
     const norm = normalizeText(text)
     const chunks: InvoiceSplitLine[] = []
-    const row = /\*([^*]+)\*[^¥]*?(\d+\.\d{2})\s+\d+%/g
+    const row = /\*([^*]+)\*[^¥*]*?(\d+\.\d{2})\s+\d+(?:\.\d+)?%(?:\s+(\d+\.\d{2}))?/g
     let match: RegExpExecArray | null
     while ((match = row.exec(norm)) !== null) {
       try {
         chunks.push({
           date: "",
           remark: match[1].trim(),
-          amountFen: parseYuanToFen(match[2]),
+          amountFen: match[3] ? addFen(parseYuanToFen(match[2]), parseYuanToFen(match[3])) : null,
         })
       } catch (caught) {
         if (!(caught instanceof MoneyError)) throw caught

@@ -2,8 +2,8 @@
   "name": "ledger-invoice",
   "author": "UCPr251",
   "url": "https://github.com/UCPr251/ledger-invoice",
-  "version": "0.0.1",
-  "minAppVersion": "2.10.14",
+  "version": "0.1.0",
+  "minAppVersion": "3.9.1",
   "disabledInPublish": true,
   "backends": [
     "all"
@@ -19,7 +19,7 @@
   "description": {
     "default": "Bookkeeping with linked invoice records for SiYuan",
     "en": "Bookkeeping with linked invoice records for SiYuan",
-    "zh-CN": "账票本：记账并关联记录发票的思源插件"
+    "zh-CN": "记收支、挂发票、批量跟踪差旅报销，支持按账单日期合并或打包导出。"
   },
   "readme": {
     "default": "README.md",

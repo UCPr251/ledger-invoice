@@ -1,149 +1,61 @@
-# 账票本（思源插件 · Vite & Vue3）
+# 账票本
 
-[English](./README.md)
+在思源里记收支、给账单挂发票、核对出差报销。支持思源 3.9.1 及以上版本，面向 Windows 桌面端和 Android 手机端。启用后直接记账，无需创建文档或填写文档 ID。
 
-> 本例同 [siyuan/plugin-sample](https://github.com/siyuan-note/plugin-sample).
+![账票本月度概览](./preview.png)
 
-1. 使用 Vite 打包
-2. 使用 Vue3 进行开发
-3. 提供一个github action 模板，能自动生成package.zip并上传到新版本中
-4. 提供自动更新 `plugin.json` 中的 `version` 并发布新版本的脚本。[link](#release-script)
+## 安装
 
-> [!NOTE]
->
-> 在开始之前，你需要先安装 [NodeJS](https://nodejs.org/en/download) 和 [pnpm](https://pnpm.io/installation)。
+将 `package.zip` 的内容解压到思源工作空间的 `data/plugins/ledger-invoice/`。检查 `plugin.json`、`index.js`、`index.css` 和 `pdf.worker.min.mjs` 都在这个目录下。重新加载思源，在插件管理中启用「账票本」。桌面端从顶栏钱包图标打开，手机端从侧栏打开。
 
-## 开始
+## 一次出差的记账流程
 
-1. 通过 `Use this template` 按钮，以该仓库为模板创建你自己的项目
-> [!WARNING]
->
-> 请注意库名和插件名称一致，默认分支必须为 `main`.
+1. **有票时点「挂票记账」**。选择 PDF 后核对账单日、价税合计或铁路票价和建议类别。点文件名预览票面，保存前可以取消。PNG、JPG 和没有文本层的扫描件需要手填。检测到多张不同票号的合并件时，插件会提示分别导入，避免拼错票号和金额。
+2. **一张票默认记一笔**。多次打车合开一张票时，点「按明细拆开」核对每段的日期、路线和含税金额。识别不到的金额需要手填，只剩一项为空时可直接填入剩余金额。所有明细合计必须等于上一页的整笔金额。
+3. **暂时无票时点「记一笔」**。默认支出、今天，金额、类别、备注和附件留空。以后点击列表中的账单就能改数据、补票、换票或移除。这里添加的附件不会自动解析。最后一笔引用解除后，原件也会移除。
+4. **提交材料时打开「发票」**。按账单日期选取时间段，筛选「待报销」，核对勾选项后合成 PDF 或打包 ZIP。默认全选筛选结果，同票只导出一次。PDF 合并会将每张图片单独放一页，ZIP 保留原始文件内容。
+5. **收到报销款后更新状态**。在编辑账单里选择「已报销」并保存，取消会丢弃本次修改。也可以在「发票」页点单张票的状态，或勾选多张后点「标为已报销」并确认。误操作可改回「待报销」。导出本身不会变更状态。
 
-> [!WARNING]
->
-> 初次尝试，请不要修改任何内容，直接通过下述方式，成功在思源里加载插件模板以后，再进行调整。
->
-> 例如，重命名 README.zh-CN.md 时，需要同步修改 `plugin.json` 的 `readme` 字段和文档链接。
+[手机端概览](./asset/mobile.png) · [发票选择和报销](./asset/invoices.png)
 
+### 挂票记账日期
 
-2. 使用 `git clone` 克隆创建好的仓库。
-3. 使用 `pnpm i` 安装项目所需的依赖。
+在「管理 → 识别规则」选择「实际发生日优先」或「开票日优先」。设置随账本同步，仅影响之后的挂票记账。票面两种日期不同时，可在新建面板切换当前一笔的日期，也可直接手填。
 
-4. 复制 `.env.example` 文件并取名为 `.env`，修改其中的 `VITE_SIYUAN_WORKSPACE_PATH` 为你的思源工作空间。
+- 默认先读支付、缴费或交易时间。没有明确支付时间时，参考乘车、出行或消费日期，可能与银行扣款日不同。仅有账期时不推算支付日。
+- 首选日期缺失时采用另一日期，两者都缺失时默认今天并提示核对。
+- 跨日打车票按实际发生日记一笔时，默认取最早的行程日。按明细拆开会分别带入每段日期。选用开票日时，拆分明细也默认采用开票日。
 
+### 统计口径
 
-> [!TIP]
->
-> 如果你不喜欢将项目打包至工作空间中，可以使用 `软链接` 的方式。
->
-> 直接写入思源空间下，可通过思源的同步功能直接同步至其他设备，而软链接的方式则不会参与同步。
-> 
-> 本模板不提供软链接的具体内容，相关内容可参考 [plugin-sample-vite-svelte](https://github.com/siyuan-note/plugin-sample-vite-svelte)。
-> 
+- 新票默认待报销。无票账单只参与收支统计。报销状态属于发票，同一发票拆出的所有账单共享状态，跨月份也一样。修改状态不会自动记收入或抵扣预算。
+- 报销金额按筛选时间段内关联账单的金额相加。跨月拆票只统计区间内的明细，导出保留整张原件。重复文件或票号会提示已入账，继续保存会增加一笔账单，金额也会再次计入。
+- 「本月」可以切换月份、设置或清除统一的每月支出预算，查看支出构成、每日收支和最近账单。「账单」支持按任意日期区间、收支、类别（含下级）和票据状态筛选并汇总。可搜索备注、类别名、发票号码和文件名。
+- 货币单位为人民币，内部使用整数分。PDF 识别优先核对中文大写和小写金额，不能确认时需手填。请以实际票面为准。
 
+## 类别和规则
 
-5. 使用 `pnpm dev` 启动项目，看到类似下面的内容表示构建成功
+「出行」下分「城际交通」和「市内交通」，可分别选择高铁动车、飞机、打车和地铁。顺风车归入打车。另有快递、话费、住宿等常用类别。旧版示例树在首次加载时补充新类别和默认规则，已保存的账单保持原分类。
 
-  ```
+「管理 → 类别」中每个节点都能继续添加子级，也可以直接选作记账类别。图标可用单个 emoji 或从图标库选择。通过「管理 → 图标库」新建、搜索和修改带 viewBox 的 SVG。名称不能重复，内置图标只读。
 
-  > plugin-sample-vite-vue@0.0.1 dev /path/to/your/plugin-sample-vite-vue
-  > vite build --watch
+「管理 → 识别规则」按顺序尝试启用的全局正则、类别正则和类别名称。类别正则优先尝试更深的节点。没有匹配时保持未分类。在「试一试」中粘贴票面文字即可验证。手动添加的附件只按文件内容查重，挂票识别还会检查已识别的票号。
 
-  mode=> production
-  env=> {
-    VITE_SIYUAN_WORKSPACE_PATH: '/path/to/siyuan/workspace',
-  }
+## 存储与恢复
 
-  Siyuan workspace path is set:
-  /path/to/siyuan/workspace
+数据位于工作空间 `data/storage/petal/ledger-invoice/`。账单按月存入 `bills/`，发票索引、报销状态和票面文本存入 `invoices/`，原件存入 `files/`。插件不会读取或改写原有记账文档。
 
-  Plugin will build to:
-  # ✅ 插件将会构建至下面的位置
-  /path/to/siyuan/workspace/data/plugins/plugin-sample-vite-vue
+普通记账只重新读取涉及的月份。关键词搜索使用发票索引，预览和导出时再读取原件。同步通知、手动刷新和整库恢复后会重新读取账本，索引中已有的月份文件缺失时会暂停写入该月。
 
-  isWatch=> true
-  distDir=> /path/to/siyuan/workspace/data/plugins/plugin-sample-vite-vue
-  vite v6.3.5 building for production...
+收到思源同步或其他窗口的写入通知后，账本会自动刷新，也可以在「管理」中手动刷新。若正在编辑的同一笔账单被别处改动或删除，面板保留当前草稿供核对，并阻止覆盖新数据。请在关闭面板前记下需要保留的内容。切换设备前请先完成同步，避免同时写入。
 
-  watching for file changes...
+「管理 → 数据」可以导出整库 ZIP。选择备份后会先检查清单、索引和发票原件，确认恢复后将替换当前账本。恢复前建议先备份当前数据。备份包含发票原件和个人信息，请妥善保管。
 
-  build started...
-  ✓ 26 modules transformed.
-  rendering chunks (1)...LiveReload enabled
-  ../../Siyuan-plugin/data/plugins/plugin-sample-vite-vue/index.css    1.08 kB │ gzip:  0.41 kB
-  ../../Siyuan-plugin/data/plugins/plugin-sample-vite-vue/index.js   198.60 kB │ gzip: 46.59 kB
-  [vite-plugin-static-copy] Copied 7 items.
-  built in 502ms.
-  ```
+## 开发
 
-   刷新思源，你将会在 `思源 - 设置 - 集市` 中看到名为 `plugin-sample-vite-vue` 的插件。
-   
-6. 启用插件, 并检查 `App.vue` 文件进行开发。
+使用 Node.js 24 及以上版本和项目指定的 pnpm 版本。
 
-   这个文件中包含了一些代码示例。
-
-
-> [!TIP]
->
-> 更多的插件代码案例，请查看： [siyuan/plugin-sample/src/index.ts](https://github.com/siyuan-note/plugin-sample/blob/main/src/index.ts)
-
-## 集市包资源
-
-`plugin.json` 中可选的 `icon` 和 `preview` 字段用于声明包根目录下的图片文件名。支持 PNG、JPEG、WebP 和 AVIF，不支持 SVG；图标最大 64 KiB，预览图最大 512 KiB。不需要图片时，请删除对应字段及传统文件 `icon.png` 或 `preview.png`，字段值不能为空字符串。
-
-README 相对图片存在于 `package.zip` 时从本地加载，否则在线集市会回退到对应的 GitHub Release。本模板会打包 `asset/*`，确保 README 图片可离线显示。带标签的赞助链接可通过包含 `label` 和 `url` 的 `funding.links` 声明，原有 `funding.custom` 仍然兼容。
-
-
-## 上架集市
-
-### 使用 Github Action
-
-1. 你可以在本地使用插件的版本创建一个名为 `v*` 的 tag。
-2. 将创建好的 tag 推送至 Github。模板项目提供了 Action 脚本自动构建新版本。
-
-
-> [!TIP]
->
-> <div id="release-script"></div>这个项目提供了自动创建 `tag` 并发布新版本的脚本，你可以通过运行 `pnpm release` 创建一个修正版本。
->
-> 你可以通过使用参数 `--mode=manual|patch|minor|major` 设置版本号的调整模式，或者通过 `pnpm release:manual` 的方式直接以特定参数进行发布。
->
-> 完整的命令列表请查看 `package.json` 文件。
-
-
-样例中自带了 github action，可以自动打包发布，请遵循以下操作：
-
-1. 设置项目 `https://github.com/OWNER/REPO/settings/actions` 页面向下划到 Workflow Permissions，打开配置
-
-![img](./asset/action.png)
-
-2. 需要发布版本的时候，push 一个格式为 `v*` 的 tag，github 就会自动打包发布 release（包括 package.zip）
-3. 工作流会创建正式 Release，因为集市读取 GitHub Latest Release，不会读取预发布版本：
-
-```yaml
-- name: Release
-    uses: ncipollo/release-action@v1
-    with:
-        allowUpdates: true
-        artifactErrorsFailBuild: true
-        artifacts: 'package.zip'
-        token: ${{ secrets.GITHUB_TOKEN }}
-        prerelease: false
-```
-
-### 手动发布
-
-1. 使用 `pnpm build` 构建 `package.zip`
-2. 在 GitHub 上创建一个新的发布，使用插件版本号作为 “Tag version”，示例: https://github.com/siyuan-note/plugin-sample/releases
-3. 上传 package.zip 作为二进制附件
-4. 提交发布
-
-首次发布时，请 Fork [社区集市仓库](https://github.com/siyuan-note/bazaar)，在根目录的 `plugins.txt` 中新增一行 `owner/repo`，然后向 `main` 分支提交 PR。每行一个仓库，不添加逗号或空行；每个新增包 PR 只添加一个包。完整流程和审核规则请参阅[提交集市包](https://github.com/siyuan-note/bazaar/blob/main/README.zh-CN.md#提交集市包)。
-
-PR 合并后，集市会自动更新索引。后续更新只需提升清单中的 `version` 并发布包含 `package.zip` 的正式 GitHub Release，无需再次提交上架 PR。更新时效和排错方法请参阅[更新集市包](https://github.com/siyuan-note/bazaar/blob/main/README.zh-CN.md#更新集市包)，部署状态可在 [Stage 工作流](https://github.com/siyuan-note/bazaar/actions/workflows/stage.yml) 查看。
-
-
----
-
-更多有关于插件的信息，请查看： [siyuan/plugin-sample](https://github.com/siyuan-note/plugin-sample).
+- `pnpm install` 安装依赖。
+- `pnpm demo` 打开内存预览。刷新会重置虚构数据，地址加 `?empty` 查看新账本，加 `?dark` 查看深色界面。
+- `pnpm check`、`pnpm test`、`pnpm build` 分别运行 TypeScript 检查、测试和生产打包，输出 `dist/` 和 `package.zip`。
+- `pnpm dev` 持续构建。若在 `.env` 中设置了 `VITE_SIYUAN_WORKSPACE_PATH`，将写到该工作空间的插件目录，否则写到 `dev/`。

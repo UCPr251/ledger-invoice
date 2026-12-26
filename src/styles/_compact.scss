@@ -1,0 +1,99 @@
+@mixin layout {
+  @container ledger (max-width: 920px) {
+    .ledger-invoice-host .ledger {
+      --pad: 17px; --gap: 14px;
+      .appbar { gap: 20px; }
+      .appbar nav { gap: 5px; }
+      .appbar nav button { padding-inline: 8px; }
+      .overview { grid-template-columns: repeat(2,minmax(0,1fr)); }
+      .hero { padding: 20px; }
+      .totals { gap: 6%; }
+      .trip { top: 22px; width: 41%; opacity: .56; }
+      .pie-body { gap: 5%; }
+      .pie-list div { gap: 5px; font-size: 12px; }
+      .pie-list small { min-width: 3.3em; }
+    }
+  }
+  @container ledger (max-width: 760px) {
+    .ledger-invoice-host .ledger {
+      --gap: 13px;
+      .appbar { min-height: 56px; padding: 0 4%; }
+      .appbar .brand { font-size: 17px; gap: 8px; }
+      .appbar .brand span { width: 30px; height: 30px; border-radius: 9px; }
+      .appbar .brand .li-glyph { width: 20px; height: 20px; }
+      .appbar .add-desktop { display: none; }
+      .appbar .attach { color: var(--primary); background: var(--tint); border: none; padding: 7px 10px; min-height: 34px; font-size: 13px; }
+      .appbar nav {
+        position: absolute; bottom: 0; inset-inline: 0; padding-bottom: env(safe-area-inset-bottom,0px); z-index: 3;
+        display: grid; grid-template-columns: repeat(5,1fr); background: var(--paper);
+        box-shadow: 0 -3px 12px #001e2905; border-top: 1px solid var(--line);
+        button { flex-direction: column; font-size: 12px; height: 62px; gap: 4px; padding: 0; }
+        button[aria-current]::after { display: none; }
+        .li-glyph { width: 21px; height: 21px; }
+        .add-mobile { display: flex; color: var(--primary); font-weight: 600; }
+        .add-mobile span { width: 42px; height: 42px; margin-top: -20px; border-radius: 15px; box-shadow: 0 4px 10px #08776033; }
+        .add-mobile .li-glyph { width: 27px; height: 27px; }
+      }
+      main { margin-bottom: calc(63px + env(safe-area-inset-bottom,0px)); }
+      .wrap { padding: 16px 0 26px; width: 93%; }
+      h1 { font-size: 18px; }
+      h2 { font-size: 15px; }
+      .overview { grid-template-columns: minmax(0,1fr); }
+      .overview .hero { min-height: 169px; padding: 18px 20px; }
+      .overview .trip { width: 46%; max-height: 86px; top: 2px; opacity: .68; }
+      .totals strong { font-size: clamp(23px,6.8cqw,30px); }
+      .totals b { font-size: clamp(18px,5.2cqw,23px); }
+      .overview .claims { gap: 6px; padding-block: 11px 15px; }
+      .overview .claims > small, .overview .claims > .track { display: none; }
+      .claim-counts strong { font-size: 20px; }
+      .recent { grid-row: 3; }
+      .record { gap: 9px; }
+      .record .amount { min-width: unset; font-size: 15px; }
+      .record > .li-glyph, .record .tag .li-glyph { display: none; }
+      .record .tag { font-size: 11px; padding: 4px 6px; }
+      .range, .filters, .batch { flex-wrap: wrap; }
+      .range .search, .range .switches, .dates, .filters .search, .batch .actions { flex-basis: 100%; max-width: none; }
+      .filters .li-picker, .dates input { flex: 1; max-width: none; width: 100%; font-size: 13px; padding: 8px 6px; }
+      .filters .li-picker { gap: 3px; }
+      .filters .li-picker .mark { display: none; }
+      .summary { gap: 8px; }
+      .summary b { font-size: 14px; margin: 0; }
+      .batch .actions { gap: 6px; }
+      .batch .actions button { padding: 7px 5px; flex: 1; font-size: 13px; gap: 2px; }
+      .batch .grow { text-align: right; font-size: 13px; }
+      .settings-tabs { width: 100%; }
+      .settings-tabs button { padding-inline: 6px; }
+      .li-mask { padding: 0; align-items: end; }
+      .li-sheet { width: min(100%,520px); border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom,0px); }
+      .li-sheet header { padding-block: 10px 7px; }
+      .li-sheet footer { padding-block: 10px; }
+      .sheet-content { gap: 12px; }
+    }
+  }
+  @container ledger (max-width: 380px) {
+    .ledger-invoice-host .ledger {
+      --pad: 12px;
+      .month-tools .actions { gap: 5px; }
+      .month-tools .bare { font-size: 12px; padding-inline: 3px; }
+      .month-tools h1 { font-size: 16px; }
+      .month-tools .li-glyph { width: 15px; }
+      .overview .hero { padding-inline: 15px; }
+      .overview .budget { font-size: 12px; }
+      .overview .claim-counts strong { font-size: 18px; }
+      .pie-list b { display: none; }
+      .overview .ring b { font-size: 12px; }
+      .pair { gap: 7px; }
+      .pair input, .pair .li-picker, .sheet-content .pair input { padding-inline: 5px; font-size: 13px; }
+      .filters { gap: 6px; }
+      .filters .li-picker { font-size: 12px; padding-inline: 4px; }
+      .switches button, .batch .actions button { font-size: 12px; }
+      .batch .li-glyph, .attachment .li-glyph { display: none; }
+      .record { gap: 7px; }
+      .record .tile { width: 33px; height: 33px; }
+      .record .amount { font-size: 14px; }
+      .record .tag { padding: 3px; }
+      .summary { font-size: 12px; }
+      .summary b { font-size: 13px; }
+    }
+  }
+}
