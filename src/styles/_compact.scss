@@ -53,6 +53,7 @@
       .record .tag { font-size: 11px; padding: 4px 6px; }
       .range, .filters, .batch { flex-wrap: wrap; }
       .range .search, .range .switches, .dates, .filters .search, .batch .actions { flex-basis: 100%; max-width: none; }
+      .dates .li-date { flex: 1; }
       .filters .li-picker, .dates input { flex: 1; max-width: none; width: 100%; font-size: 13px; padding: 8px 6px; }
       .filters .li-picker { gap: 3px; }
       .filters .li-picker .mark { display: none; }

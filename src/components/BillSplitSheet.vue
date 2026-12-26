@@ -2,6 +2,7 @@
 import { computed, ref } from "vue"
 import { addFen, parseYuanToFen, formatFen } from "@/domain/money/money.ts"
 import LedgerSelect from "./LedgerSelect.vue"
+import DateField from "./DateField.vue"
 import type { Bill, BillType } from "@/domain/model.ts"
 import type { SplitDraftLine } from "@/services/invoice-flow.ts"
 import { money } from "@/app/ledger.ts"
@@ -40,7 +41,7 @@ function submit() {
       </div>
       <div class="pair">
         <input v-model="d.amount" inputmode="decimal" aria-label="明细金额" placeholder="含税金额">
-        <input v-model="d.date" type="date" aria-label="明细日期">
+        <DateField v-model="d.date" label="明细日期"/>
         <LedgerSelect v-model="d.category" label="明细类别" placeholder="未分类"/>
         <input v-model="d.remark" aria-label="明细备注" placeholder="备注">
       </div>

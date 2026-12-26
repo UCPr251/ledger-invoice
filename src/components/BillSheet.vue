@@ -5,6 +5,7 @@ import type { Bill, BillType } from "@/domain/model.ts"
 import { sameBill } from "@/storage/repository.ts"
 import { localToday } from "@/domain/bills/dates.ts"
 import LedgerSelect from "./LedgerSelect.vue"
+import DateField from "./DateField.vue"
 import { dropPendingInvoice, importInvoiceFile, storePendingInvoice, type ImportInvoiceResult } from "@/services/invoice-flow.ts"
 import { message, money, useLedger } from "@/app/ledger.ts"
 import Sheet from "./Sheet.vue"
@@ -125,7 +126,7 @@ async function remove() {
   <BillSplitSheet v-else-if="splitting && invoiceId" :type="type" :amount="amount" :date="date" :category="category"
     :invoice-id="invoiceId" :lines="attached?.splitLines || []" :use-issue="issueSelected && attached === seed && date === initial?.issueDate" :busy="busy" :error="error"
     @back="splitting = false; error = ''" @save="save"/>
-  <Sheet v-else :title="deleting ? '删除账单' : bill ? '编辑账单' : seed ? '挂票记账' : '记一笔'" :busy="busy" @close="l.close">
+  <Sheet v-else :title="deleting ? '删除账单' : bill ? '编辑账单' : seed ? '挂票记账' : '记一笔'" prevent-escape :busy="busy" @close="l.close">
     <template v-if="deleting">
       <p>确定删除 {{ date }} 的 {{ money(bill!.amountFen) }} 账单？若没有其他账单引用，发票原件也会删除。</p>
     </template>
@@ -152,7 +153,7 @@ async function remove() {
         <button :aria-pressed="issueSelected && date === initial.issueDate" @click="pickDate(true)">开票日 {{ initial.issueDate }}</button>
       </div>
       <div class="pair">
-        <label class="field">日期<input v-model="date" type="date"></label>
+        <label class="field">日期<DateField v-model="date" label="日期"/></label>
         <div class="field">类别<LedgerSelect v-model="category" label="类别" placeholder="未分类"/></div>
       </div>
       <div class="quick">

@@ -28,7 +28,18 @@
   button.tag:hover { box-shadow: inset 0 0 0 1px currentColor; }
   .range, .filters, .dates, .search, .summary { display: flex; gap: 10px; align-items: center; }
   .range { justify-content: space-between; }
-  .dates input { width: 153px; font-size: 13px; }
+  .dates .li-date { width: 153px; font-size: 13px; }
+  .li-date {
+    position: relative; display: block; user-select: none; -webkit-user-select: none;
+    input { display: block; user-select: none; -webkit-user-select: none; }
+    &.blank input { opacity: 0; cursor: pointer; }
+    .date-placeholder {
+      position: absolute; inset: 0; padding: 0 10px; display: flex; align-items: center; justify-content: space-between;
+      pointer-events: none; background: var(--paper); border: 1px solid var(--line); border-radius: 9px; color: var(--muted);
+      .li-glyph { width: 15px; height: 15px; }
+    }
+    &:focus-within .date-placeholder { border-color: var(--primary); }
+  }
   .search { flex: 1; position: relative; color: var(--muted); }
   .search .li-glyph { position: absolute; left: 11px; }
   .search input { padding-left: 36px; color: var(--ink); }
