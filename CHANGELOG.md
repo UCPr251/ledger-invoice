@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.0
+
+- Store all books under independent ID directories. The catalog format changed. Export each book before upgrading.
+- Allow confirmed deletion of any book except the last one.
+- Recognize railway routes and fill untouched fields when attaching a PDF to a new bill.
+- Review and save multiple invoices together. Skip duplicates by default, share originals and roll back failed writes.
+- Combine attachment actions and reimbursement status on one row.
+- Sort bills by date or amount and chart filtered income, expenses and category shares.
+
 ## v0.2.0
 
 - Create, rename and switch books. Each book has its own data, attachments, settings, backup and restore.
