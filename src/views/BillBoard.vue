@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from "vue"
+import { computed, ref, watch } from "vue"
 import { money, useLedger } from "@/app/ledger.ts"
 import { searchBills, summarize } from "@/domain/bills/query.ts"
+import { sortBills, type BillOrder } from "@/domain/bills/period.ts"
+import RangeBars from "@/components/charts/RangeBars.vue"
+import CategoryPieChart from "@/components/charts/CategoryPieChart.vue"
 import LedgerSelect from "@/components/LedgerSelect.vue"
 import type { BillType } from "@/domain/model.ts"
 import BillRows from "@/components/BillRows.vue"
@@ -20,9 +23,16 @@ const filtered = computed(() => {
 })
 const summary = computed(() => summarize(filtered.value, l.categories, [], {}))
 const limit = ref(80)
+const order = ref<BillOrder>("")
+const charts = ref(true)
+const net = computed(() => summary.value.incomeFen - summary.value.expenseFen)
+const amountOrder = computed(() => ["large","small"].includes(order.value))
+const sorted = computed(() => sortBills(filtered.value,order.value))
+const visible = computed(() => sorted.value.slice(0,limit.value))
+watch(sorted, () => { limit.value = 80 })
 const groups = computed(() => {
   const byDay = new Map<string, typeof filtered.value>()
-  for (const bill of filtered.value.slice(0,limit.value)) {
+  for (const bill of visible.value) {
     const rows = byDay.get(bill.date) ?? []
     rows.push(bill)
     byDay.set(bill.date,rows)
@@ -47,10 +57,21 @@ function reset() {
     </div>
     <div class="summary" aria-live="polite"><span>{{ filtered.length }} 笔</span>
       <span>支出 <b>{{ money(summary.expenseFen) }}</b></span><span>收入 <b class="income">{{ money(summary.incomeFen) }}</b></span>
+      <span>结余 <b>{{ net < 0 ? '−' : '' }}{{ money(Math.abs(net)) }}</b></span>
+      <button v-if="filtered.length" class="link chart-toggle" :aria-expanded="charts" @click="charts = !charts">{{ charts ? '收起图表' : '展开图表' }}<Glyph name="down"/></button>
     </div>
   </section>
+  <div v-if="filtered.length && charts" class="overview range-charts">
+    <RangeBars :days="summary.byDate"/>
+    <CategoryPieChart :items="summary.byCategory" :total="summary.expenseFen" :income="summary.incomeFen"/>
+  </div>
   <section v-if="filtered.length" class="card records">
-    <template v-for="[date, rows] in groups" :key="date">
+    <header class="line list-order"><h2>账单明细</h2>
+      <LedgerSelect v-model="order" label="账单排序" placeholder="日期从新到旧"
+        :options="{oldest:'日期从旧到新',large:'金额从大到小',small:'金额从小到大'}"/>
+    </header>
+    <BillRows v-if="amountOrder" :bills="visible" full-date/>
+    <template v-else v-for="[date, rows] in groups" :key="date">
       <div class="day">{{ date }} · {{ '周' + '日一二三四五六'[new Date(date+'T00:00:00').getDay()] }}</div>
       <BillRows :bills="rows || []"/>
     </template>

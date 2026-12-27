@@ -3,7 +3,7 @@ import { money, useLedger } from "@/app/ledger.ts"
 import type { Bill } from "@/domain/model.ts"
 import IconMark from "./IconMark.vue"
 import Glyph from "./Glyph.vue"
-defineProps<{ bills: Bill[], dated?: boolean }>()
+defineProps<{ bills: Bill[], dated?: boolean, fullDate?: boolean }>()
 const l = useLedger()
 </script>
 <template>
@@ -13,7 +13,7 @@ const l = useLedger()
     </span>
     <span class="grow">
       <strong>{{ l.categoryMap.get(b.categoryId)?.name || '未分类' }}</strong>
-      <small>{{ [dated ? b.date.slice(5) : '', b.remark].filter(Boolean).join(' · ') || (b.type === 'expense' ? '支出' : '收入') }}</small>
+      <small>{{ [fullDate ? b.date : dated ? b.date.slice(5) : '', b.remark].filter(Boolean).join(' · ') || (b.type === 'expense' ? '支出' : '收入') }}</small>
     </span>
     <template v-for="id in b.invoiceIds" :key="id">
       <span class="tag" :class="{ paid: l.invoiceMap.get(id)?.reimbursed }">

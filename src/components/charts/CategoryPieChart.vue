@@ -1,30 +1,37 @@
 <script setup lang="ts">
-import { computed } from "vue"
+import { computed, ref } from "vue"
 import type { BillSummary } from "@/domain/bills/query.ts"
 import { money, useLedger } from "@/app/ledger.ts"
 const l = useLedger()
-const props = defineProps<{ items: BillSummary["byCategory"], total: number }>()
+const props = defineProps<{ items: BillSummary["byCategory"], total: number, income?: number }>()
+const showIncome = ref(false)
+const isIncome = computed(() => !!props.income && (!props.total || showIncome.value))
+const sum = computed(() => isIncome.value ? props.income! : props.total)
 const colors = ["#189978","#6087e1","#edaf52","#9879d8","#e27c71","#56b8c7","#b2bc7c","#8c97ab"]
 const slices = computed(() => {
   let angle = 0
-  return props.items.filter(item => item.expenseFen).sort((a,b) => b.expenseFen - a.expenseFen).map((item,i) => {
-    const share = item.expenseFen / props.total * 100
+  const key = isIncome.value ? "incomeFen" : "expenseFen"
+  return props.items.filter(item => item[key]).sort((a,b) => b[key] - a[key]).map((item,i) => {
+    const share = item[key] / sum.value * 100
     const color = colors[i%colors.length]
     const start = angle
     angle += share
-    return { id: item.categoryId, amount: money(item.expenseFen), name: l.categoryMap.get(item.categoryId)?.name || "未分类",
+    return { id: item.categoryId, amount: money(item[key]), name: l.categoryMap.get(item.categoryId)?.name || "未分类",
       color, percent: Number(share.toFixed(1))+"%", stop: color+" "+start+"% "+angle+"%" }
   })
 })
 </script>
 <template>
   <section class="card pie">
-    <header class="line"><h2>支出构成</h2><small>{{ slices.length }} 个类别</small></header>
+    <header class="line"><h2>{{ isIncome ? '收入' : '支出' }}构成</h2>
+      <button v-if="total && income" class="link" @click="showIncome = !showIncome">{{ isIncome ? '查看支出' : '查看收入' }}</button>
+      <small v-else>{{ slices.length }} 个类别</small>
+    </header>
     <div class="pie-body">
-      <div class="ring" :style="{background: total ? 'conic-gradient('+slices.map(s => s.stop).join(',')+')' : 'var(--line)'}">
-        <div><small>总支出</small><b>{{ money(total) }}</b></div>
+      <div class="ring" :style="{background: sum ? 'conic-gradient('+slices.map(s => s.stop).join(',')+')' : 'var(--line)'}">
+        <div><small>{{ isIncome ? '总收入' : '总支出' }}</small><b>{{ money(sum) }}</b></div>
       </div>
-      <div v-if="total" class="pie-list">
+      <div v-if="sum" class="pie-list">
         <div v-for="s in slices" :key="s.id" :title="s.name+' '+s.amount">
           <i class="dot" :style="{background:s.color}"/><span>{{ s.name }}</span><b>{{ s.amount }}</b><small>{{ s.percent }}</small>
         </div>

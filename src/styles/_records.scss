@@ -48,6 +48,19 @@
   .summary b:not(.income) { color: var(--ink); }
   .summary b { margin-left: 4px; font-size: 16px; }
   .records { padding-block: 2px; }
+  .list-order { border-bottom: 1px solid var(--line); padding: 10px 0; }
+  .list-order .li-picker { width: 148px; min-height: 34px; font-size: 13px; }
+  .chart-toggle { margin-left: auto; }
+  .chart-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+  .range-bars {
+    h2 small { font-weight: 400; }
+    .points button { align-items: flex-end; gap: 1px; border-radius: 4px; }
+    .points button i { width: min(35%,26px); min-height: 2px; background: #159976; border-radius: 3px 3px 0 0; }
+    .points button .bar-in { background: var(--blue); }
+    .xaxis span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
+    .xaxis span:last-child { transform: translateX(-80%); }
+    .xaxis span:only-child { transform: translateX(-50%); }
+  }
   .day { font-size: 13px; font-weight: 600; padding: 12px 0 6px; color: var(--muted); }
   .record + .day { border-top: 1px solid var(--line); }
   .more { display: flex; margin: 10px auto; }
