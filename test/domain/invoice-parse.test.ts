@@ -163,3 +163,18 @@ describe("journey remarks", () => {
     assert.equal(invoiceRemark("车费 2026-10-01 车站 酒店 无 其他"), "车站 → 酒店")
   })
 })
+
+describe("wrapped taxi addresses", () => {
+  const cell = (str:string,x:number,y=160,width=60) => ({str,width,height:9,transform:[9,0,0,9,x,y]})
+  for (const [grade,vehicle] of [["特价车","出租车"],["普通","出租车"],["无","出租车"],["无","其他"]]) {
+    it("joins both address columns for "+grade+vehicle, () => {
+      const text=pageText([cell("2026-09-06",170),cell("车站-公交第三",228),cell("青年",342),cell(grade,461),cell(vehicle,524),
+        cell("公司门口",228,148,36),cell("公寓",342,148,18),cell("合计",10,130)])
+      assert.equal(invoiceRemark(text),"车站-公交第三公司门口 → 青年公寓")
+    })
+  }
+  it("supports route notes without interpreting a seller address as a trip", () => {
+    assert.equal(invoiceRemark("交通运输 销售方地址：测试路；9月25日甲地出发到乙地"),"甲地 → 乙地")
+    assert.equal(invoiceRemark("交通运输 销售方地址：测试路"),"")
+  })
+})

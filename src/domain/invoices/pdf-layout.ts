@@ -11,12 +11,12 @@ export function pageText(items: readonly (TextCell | {type: string})[]): string 
   const parts = cells.map(item => item.str)
   const center = (cell: TextCell) => cell.transform[4] + cell.width / 2
   for (let i = 0; i + 5 < cells.length; i++) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(parts[i]) || parts[i+3] !== "无" || parts[i+4] !== "其他") continue
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(parts[i]) || !/^(其他|出租车|网约车|小汽车|汽车|网络预约出租汽车)$/.test(parts[i+4])) continue
     const date = cells[i]
     for (let j = i + 5; j < cells.length; j++) {
       const extra = cells[j]
       const dy = date.transform[5] - extra.transform[5]
-      if (dy <= 0 || dy > 2 * date.height) break
+      if (dy <= 0 || dy > 4 * date.height || /^\d{4}-\d{2}-\d{2}$/.test(parts[j])) break
       const column = [i + 1, i + 2].find(k =>
         Math.abs(center(cells[k]) - center(extra)) <= cells[k].width / 2)
       if (!column) break

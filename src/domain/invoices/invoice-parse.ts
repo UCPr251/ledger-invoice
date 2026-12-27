@@ -262,7 +262,12 @@ export function invoiceRemark(text: string): string {
     return route[1] + " → " + route[2]
   }
   const legs = travelLegs(text)
-  return legs.length === 1 ? legs[0].remark : ""
+  if (legs.length) return legs.map(leg => leg.remark).join("；")
+  if (compact.includes("交通运输")) {
+    const note = /\d{1,2}月\d{1,2}日([^，。；;]{1,30}?)出发(?:前往|到|至)([^，。；;]{1,50})/.exec(compact)
+    if (note) return note[1] + " → " + note[2]
+  }
+  return ""
 }
 
 function travelLegs(text: string): TravelLeg[] {
@@ -270,7 +275,7 @@ function travelLegs(text: string): TravelLeg[] {
   const fee = norm.indexOf("费")
   const slice = fee >= 0 ? norm.slice(fee) : norm
   const legs: TravelLeg[] = []
-  const row = /(\d{4}-\d{2}-\d{2})\s+(\S+)\s+(.+?)\s+无\s+其他/g
+  const row = /(\d{4}-\d{2}-\d{2})\s+(\S+)\s+(\S+)\s+\S{1,12}\s+(?:其他|出租车|网约车|小汽车|汽车|网络预约出租汽车)(?=\s|$)/g
   let match: RegExpExecArray | null
   while ((match = row.exec(slice)) !== null) {
     const from = match[2].trim()
