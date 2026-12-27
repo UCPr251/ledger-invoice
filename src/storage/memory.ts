@@ -31,6 +31,9 @@ export class MemoryStorage implements StoragePort {
   async remove(name: string): Promise<void> {
     this.removes.push(name)
     this.files.delete(name)
+    for (const map of [this.files, this.bytes]) {
+      for (const key of map.keys()) if (key.startsWith(name + "/")) map.delete(key)
+    }
   }
 
   async readBytes(name: string): Promise<Uint8Array | null> {

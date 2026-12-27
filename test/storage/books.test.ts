@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { BookLibrary, DEFAULT_BOOK } from "../../src/storage/books.ts"
+import { BookLibrary } from "../../src/storage/books.ts"
 import { MemoryStorage } from "../../src/storage/memory.ts"
 import { LedgerRepository } from "../../src/storage/repository.ts"
 import { unzipLibrary, zipLibrary } from "../../src/domain/invoices/export-pack.ts"
@@ -18,11 +18,12 @@ async function fill(repo: LedgerRepository, n: number) {
 }
 
 describe("independent books", () => {
-  it("keeps the original library in place and isolates all files even with identical bill and invoice IDs",async () => {
+  it("isolates all files even with identical bill and invoice IDs",async () => {
     const storage = new MemoryStorage()
-    await fill(new LedgerRepository(storage),1)
     const library = new BookLibrary(storage)
-    const main = library.repository(DEFAULT_BOOK)
+    const main = library.repository((await library.list())[0].id)
+    await fill(main,1)
+    assert.ok(storage.writes.every(k => k === "books.json" || k.startsWith("books/")))
     const before = await main.readLibraryEntries()
     const {changed} = await library.create("  生活  ")
     const life = library.repository(changed.id)
@@ -59,17 +60,49 @@ describe("independent books", () => {
     assert.throws(() => library.repository("../books"))
     assert.throws(() => library.repository("other"))
     await assert.rejects(library.create(" "))
-    await Promise.all([library.rename(DEFAULT_BOOK,"工作"),library.create("个人/日常"),library.create("旅行")])
+    const [{id}] = await library.list()
+    await Promise.all([library.rename(id,"工作"),library.create("个人/日常"),library.create("旅行")])
     assert.deepEqual((await library.list()).map(b => b.name),["工作","个人/日常","旅行"])
-    await assert.rejects(library.rename(DEFAULT_BOOK,"旅行"),/同名/)
+    await assert.rejects(library.rename(id,"旅行"),/同名/)
     await assert.rejects(library.create(" 工作 "),/同名/)
     assert.ok(storage.writes.every(name=>!name.includes("个人")))
-    await storage.write("books.json",{version:1,books:[{id:"../",name:"错误"}]})
+    await storage.write("books.json",{version:2,books:[{id:"../",name:"错误"}]})
     await assert.rejects(library.create("新账本"),/无效/)
+  })
+
+  it("deletes the first book including attachments, rejects stale writes and protects the last book", async () => {
+    const storage = new MemoryStorage(), library = new BookLibrary(storage)
+    const [a,b] = await Promise.all([library.list(),library.list()])
+    assert.deepEqual(a,b)
+    const old = library.repository(a[0].id)
+    await fill(old,1)
+    const {changed} = await library.create("生活")
+    await fill(library.repository(changed.id),2)
+    const jobs = await Promise.allSettled([library.deleteBook(a[0]),library.deleteBook(changed)])
+    assert.deepEqual(jobs.map(j => j.status),["fulfilled","rejected"])
+    assert.deepEqual(await library.list(),[changed])
+    assert.equal(await old.readInvoiceBytes("same","test.pdf","application/pdf"),null)
+    assert.equal((await old.loadBills()).value.length,0)
+    await assert.rejects(old.saveCategories([]),/已删除/)
+    await assert.rejects(library.deleteBook(changed),/至少/)
+    assert.equal((await library.repository(changed.id).loadBills()).value[0].amountFen,200)
+    assert.throws(() => library.repository("default"))
+  })
+
+  it("restores the catalog if a directory cannot be removed and checks the confirmed name", async () => {
+    const storage = new MemoryStorage(), library = new BookLibrary(storage)
+    await library.list()
+    const {changed} = await library.create("生活")
+    const renamed = await library.rename(changed.id,"个人")
+    await assert.rejects(library.deleteBook(changed),/已更改/)
+    storage.remove = async () => { throw new Error("locked") }
+    await assert.rejects(library.deleteBook(renamed.changed),/locked/)
+    assert.deepEqual(await library.list(),renamed.books)
   })
 
   it("does not recreate partially synced data or publish an incomplete book",async () => {
     const storage = new MemoryStorage(), library = new BookLibrary(storage)
+    await library.list()
     const {changed} = await library.create("差旅")
     await storage.remove("books/"+changed.id+"/categories.json")
     storage.writes.length = 0

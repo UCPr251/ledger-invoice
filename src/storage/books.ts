@@ -1,3 +1,4 @@
+import { sampleCategories, sampleTravelRule } from "./sample.ts"
 import type { StoragePort } from "./port.ts"
 import { assertRelativeStoragePath } from "./paths.ts"
 import { LedgerRepository } from "./repository.ts"
@@ -8,15 +9,12 @@ export interface Book {
 }
 
 const INDEX = "books.json"
-export const DEFAULT_BOOK = "default"
-const validId = (id: string) => id === DEFAULT_BOOK ||
-  /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id)
+const validId = (id: string) => /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id)
 
 /** 持有不可变的账本路径，正在进行的读写和回退不会因界面切换而改变目标。 */
-function bookStorage(root: StoragePort, id: string, creating = false): StoragePort {
+function bookStorage(root: StoragePort, id: string, mutate: (action: () => Promise<void>) => Promise<void>): StoragePort {
   if (!validId(id)) throw new Error("账本标识无效")
-  // 默认账本沿用旧位置，无需搬动任何账单和附件。
-  const prefix = id === DEFAULT_BOOK ? "" : "books/" + id + "/"
+  const prefix = "books/" + id + "/"
   function path(name: string) {
     assertRelativeStoragePath(name)
     if (!/^(?:settings\.json|categories\.json|icons\.json|rules\.json|(?:bills|invoices|files)\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)$/.test(name)) {
@@ -27,16 +25,16 @@ function bookStorage(root: StoragePort, id: string, creating = false): StoragePo
   return {
     async read(name) {
       const value = await root.read(path(name))
-      if (prefix && !creating && name === "categories.json" && (value == null || value === "")) {
+      if (name === "categories.json" && (value == null || value === "")) {
         throw new Error("账本尚未同步完整，请同步后重试")
       }
       return value
     },
-    write: (name, data) => root.write(path(name), data),
-    remove: name => root.remove(path(name)),
+    write: (name, data) => mutate(() => root.write(path(name), data)),
+    remove: name => mutate(() => root.remove(path(name))),
     readBytes: name => root.readBytes(path(name)),
-    writeBytes: (name, data) => root.writeBytes(path(name), data),
-    removeBytes: name => root.removeBytes(path(name)),
+    writeBytes: (name, data) => mutate(() => root.writeBytes(path(name), data)),
+    removeBytes: name => mutate(() => root.removeBytes(path(name))),
   }
 }
 
@@ -59,51 +57,88 @@ export class BookLibrary {
   }
 
   repository(id: string) {
-    return new LedgerRepository(bookStorage(this.root, id))
+    return new LedgerRepository(bookStorage(this.root, id, action => this.lock(async () => {
+      if (!(await this.readCatalog()).some(b => b.id === id)) throw new Error("账本已删除，请刷新后重试")
+      await action()
+    })))
   }
 
-  async list(): Promise<Book[]> {
+  list() {
+    return this.lock(async () => {
+      const books = await this.readCatalog()
+      if (!books.length) await this.add(books, "默认账本")
+      return books
+    })
+  }
+
+  private async readCatalog(): Promise<Book[]> {
     const raw = await this.root.read(INDEX)
-    if (raw == null || raw === "") return [{ id: DEFAULT_BOOK, name: "默认账本" }]
+    if (raw == null || raw === "") return []
     const doc = typeof raw === "string" ? JSON.parse(raw) : raw
-    if (doc?.version !== 1 || !Array.isArray(doc.books)) throw new Error("账本目录格式错误")
+    if (doc?.version !== 2 || !Array.isArray(doc.books) || !doc.books.length) throw new Error("账本目录格式错误")
     const books: Book[] = []
     for (const entry of doc.books) {
       if (typeof entry?.id !== "string" || !validId(entry.id) || books.some(b => b.id === entry.id)
         || typeof entry.name !== "string") throw new Error("账本目录中有无效或重复的账本")
       books.push({id: entry.id, name: bookName(entry.name, books)})
     }
-    if (!books.some(b => b.id === DEFAULT_BOOK)) throw new Error("账本目录缺少默认账本")
     return books
   }
 
   create(name: string) {
-    return this.update(async books => {
-      const book = { id: crypto.randomUUID(), name: bookName(name, books) }
-      const repo = new LedgerRepository(bookStorage(this.root, book.id, true))
-      const initial = await repo.loadCategories()
-      if (initial.issues.length || !initial.value.length) throw new Error("新账本初始化失败")
-      books.push(book)
-      return book
-    })
+    return this.lock(async () => this.add(await this.readCatalog(), name))
+  }
+
+  private async add(books: Book[], name: string) {
+    const changed = { id: crypto.randomUUID(), name: bookName(name, books) }
+    const repo = new LedgerRepository(bookStorage(this.root, changed.id, action => action()))
+    try {
+      await repo.saveCategories(sampleCategories())
+      await repo.saveRules([sampleTravelRule()])
+      books.push(changed)
+      await this.publish(books)
+      return {books, changed}
+    } catch (e) {
+      await this.root.remove("books/" + changed.id).catch(() => {})
+      throw e
+    }
   }
 
   rename(id: string, name: string) {
-    return this.update(async books => {
-      const book = books.find(b => b.id === id)
-      if (!book) throw new Error("未找到该账本，请刷新后重试")
-      book.name = bookName(name, books, id)
-      return book
+    return this.lock(async () => {
+      const books = await this.readCatalog()
+      const changed = books.find(b => b.id === id)
+      if (!changed) throw new Error("未找到该账本，请刷新后重试")
+      changed.name = bookName(name, books, id)
+      await this.publish(books)
+      return {books, changed}
     })
   }
 
-  private update(change: (books: Book[]) => Promise<Book>) {
-    const result = this.queue.then(async () => {
-      const books = await this.list()
-      const changed = await change(books)
-      await this.root.write(INDEX, {version: 1, books})
-      return {books, changed}
+  deleteBook(target: Book) {
+    return this.lock(async () => {
+      const books = await this.readCatalog()
+      const book = books.find(b => b.id === target.id && b.name === target.name)
+      if (!book) throw new Error("账本已更改，请刷新后重试")
+      if (books.length <= 1) throw new Error("至少保留一个账本")
+      const kept = books.filter(b => b.id !== book.id)
+      await this.publish(kept)
+      try {
+        await this.root.remove("books/" + book.id)
+      } catch (e) {
+        await this.publish(books)
+        throw e
+      }
+      return kept
     })
+  }
+
+  private publish(books: Book[]) {
+    return this.root.write(INDEX, {version: 2, books})
+  }
+
+  private lock<T>(action: () => Promise<T>) {
+    const result = this.queue.then(action)
     this.queue = result.then(() => {}, () => {})
     return result
   }

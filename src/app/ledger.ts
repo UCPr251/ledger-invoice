@@ -61,10 +61,8 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
     const reuse = changed && snapshot ? { bills: snapshot, changed } : undefined
     snapshot = undefined
     try {
-      // 首次加载类别会初始化全局规则，随后再读取规则。
-      const cats = await repo.loadCategories()
-      const [list, index, settings, library, patterns] = await Promise.all([
-        repo.loadBills(undefined, reuse), repo.loadInvoiceIndex(), repo.loadSettings(), repo.loadIcons(), repo.loadRules(),
+      const [cats, list, index, settings, library, patterns] = await Promise.all([
+        repo.loadCategories(), repo.loadBills(undefined, reuse), repo.loadInvoiceIndex(), repo.loadSettings(), repo.loadIcons(), repo.loadRules(),
       ])
       if (seq !== sequence) return
       const issues = [cats, list, index, settings, library, patterns].flatMap(r => r.issues)

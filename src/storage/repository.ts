@@ -28,7 +28,6 @@ import {
 } from "../domain/bills/query.ts"
 import type { StoragePort } from "./port.ts"
 import { assertRelativeStoragePath } from "./paths.ts"
-import { DEFAULTS_VERSION, isLegacyRule, sampleCategories, sampleTravelRule, upgradeCategories } from "./sample.ts"
 import { validateBackup } from "./backup.ts"
 import type { BackupEntry } from "../domain/invoices/export-pack.ts"
 
@@ -81,43 +80,16 @@ export class LedgerRepository {
     await this.port.write(SETTINGS_FILE, { version: 1, ...settings })
   }
 
-  /** 默认类别只升级一次。手动删除、完全自定义或读不完整的树保持原样。 */
   async loadCategories(): Promise<Stored<Category[]>> {
     const parsed = await this.readDocument(CATEGORIES_FILE)
     if (parsed.broken) return { value: [], issues: parsed.issues }
     const normalized = normalizeCategories(parsed.value, CATEGORIES_FILE)
     if (normalized.broken) return { value: [], issues: [...parsed.issues, ...normalized.issues] }
-    const doc = parsed.value as {initialized?: boolean, defaultsVersion?: number} | undefined
-    const version = doc?.defaultsVersion ?? 1
-    if (normalized.issues.length || version >= DEFAULTS_VERSION) return normalized
-    const fresh = normalized.vacant && !doc?.initialized
-    if (!fresh && !normalized.value.some(c => ["travel","meal","daily","home","wage"].includes(c.id))) {
-      return normalized
-    }
-    const categories = fresh ? sampleCategories() : upgradeCategories(normalized.value, version)
-    if (version >= 2 && !fresh) {
-      await this.saveCategories(categories)
-      return { value: categories, issues: [] }
-    }
-    const rules = await this.loadRules()
-    if (rules.issues.length) return { value: categories, issues: [] }
-    const sample = sampleTravelRule()
-    const legacy = rules.value.findIndex(isLegacyRule)
-    if (legacy >= 0) {
-      const old = rules.value[legacy]
-      if (categories.some(c => c.id === sample.categoryId)) {
-        rules.value[legacy] = { ...sample, enabled: old.enabled, sort: old.sort }
-      } else rules.value.splice(legacy, 1)
-      await this.saveRules(rules.value)
-    } else if (fresh && !rules.value.some(rule => rule.id === sample.id)) {
-      await this.saveRules([...rules.value, sample])
-    }
-    await this.saveCategories(categories)
-    return { value: categories, issues: [] }
+    return normalized
   }
 
   async saveCategories(categories: readonly Category[]): Promise<void> {
-    await this.port.write(CATEGORIES_FILE, { version: 1, categories, initialized: true, defaultsVersion: DEFAULTS_VERSION })
+    await this.port.write(CATEGORIES_FILE, { version: 1, categories })
   }
 
   async loadIcons(): Promise<Stored<CustomIcon[]>> {

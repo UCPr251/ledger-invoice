@@ -19,7 +19,8 @@ function bill(id:string,date:string,amountFen:number,invoiceIds:string[]): Bill 
 async function prepare() {
   const port = new MemoryStorage()
   const repo = new LedgerRepository(port)
-  await repo.loadCategories()
+  await repo.saveCategories([])
+  await repo.saveRules([])
   for (const id of ["a","b","c"]) {
     const meta = invoice(id)
     await repo.saveInvoice(meta)

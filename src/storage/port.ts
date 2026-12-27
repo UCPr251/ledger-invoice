@@ -2,6 +2,7 @@
 export interface StoragePort {
   read(name: string): Promise<unknown>
   write(name: string, data: unknown): Promise<void>
+  /** 删除指定文件或整个子目录 */
   remove(name: string): Promise<void>
   /** 二进制读，缺失时返回 null */
   readBytes(name: string): Promise<Uint8Array | null>

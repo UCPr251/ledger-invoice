@@ -5,6 +5,8 @@ import { MoneyError } from "../../src/domain/money/money.ts"
 import { MemoryStorage } from "../../src/storage/memory.ts"
 import { LedgerRepository } from "../../src/storage/repository.ts"
 
+import { BookLibrary } from "../../src/storage/books.ts"
+
 const SAMPLE_IDS = ["meal", "breakfast", "lunch", "dinner", "travel", "intercity", "rail", "flight", "local", "taxi", "metro", "daily", "home", "wage", "hotel", "phone", "post", "allowance"]
 
 describe("bill files", () => {
@@ -267,9 +269,10 @@ describe("bill files", () => {
 })
 
 describe("categories and rules", () => {
-  it("writes the sample tree and a sample rule when categories are missing or empty", async () => {
+  it("seeds a new book once and keeps intentionally empty categories", async () => {
     const port = new MemoryStorage()
-    const repo = new LedgerRepository(port)
+    const library = new BookLibrary(port)
+    const repo = library.repository((await library.list())[0].id)
     const first = await repo.loadCategories()
     assert.deepEqual(first.value.slice(0,SAMPLE_IDS.length).map((item) => item.id), SAMPLE_IDS)
     const byId = new Map(first.value.map((item) => [item.id, item]))
@@ -307,9 +310,9 @@ describe("categories and rules", () => {
     })
     const emptyRepo = new LedgerRepository(empty)
     const seeded = await emptyRepo.loadCategories()
-    assert.deepEqual(seeded.value,first.value)
+    assert.deepEqual(seeded.value,[])
     const seededRules = await emptyRepo.loadRules()
-    assert.deepEqual(seededRules.value.map((item) => item.id), ["mine", "rule-travel"])
+    assert.deepEqual(seededRules.value.map((item) => item.id), ["mine"])
     assert.equal(seededRules.value[0]?.enabled, false)
   })
 
@@ -343,29 +346,6 @@ describe("categories and rules", () => {
     assert.equal(broken.writes.length, brokenWrites)
   })
 
-  it("upgrades only legacy defaults once and respects edits and subsequent deletions", async () => {
-    const port = new MemoryStorage(), repo = new LedgerRepository(port)
-    const old = "交通|客运|出租|打车"
-    const meal = {...category("meal","餐饮",null),matchPattern:"自定义"}
-    const custom = category("user","旅行险","travel")
-    await port.write("categories.json",{version:1,categories:[
-      meal, custom, {...category("travel","出行",null),matchPattern:old},
-      {...category("rail","火车票","travel"),matchPattern:"铁路电子客票|铁路旅客"},
-    ]})
-    const rule = {id:"mine",categoryId:"user",enabled:true,pattern:"保险",sort:0}
-    await repo.saveRules([rule,{id:"rule-travel",categoryId:"travel",enabled:true,pattern:old,sort:1}])
-    const loaded = (await repo.loadCategories()).value
-    assert.deepEqual(loaded.slice(0,2),[meal,custom])
-    assert.equal(loaded.find(c => c.id === "rail")?.parentId,"intercity")
-    assert.equal(loaded.find(c => c.id === "phone")?.name,"话费")
-    assert.equal(loaded.find(c => c.id === "post")?.name,"快递")
-    const rules = (await repo.loadRules()).value
-    assert.deepEqual(rules[0],rule)
-    assert.equal(rules[1].categoryId,"taxi")
-    await repo.saveCategories(loaded.filter(c => c.id !== "post"))
-    assert.ok(!(await repo.loadCategories()).value.some(c => c.id === "post"))
-  })
-
   it("persists invoice date preference independently of budget changes", async () => {
     const port = new MemoryStorage(), repo = new LedgerRepository(port)
     await port.write("settings.json",{version:1,budgetFen:2500})
@@ -374,25 +354,6 @@ describe("categories and rules", () => {
     assert.equal((await repo.loadSettings()).value.budgetFen,2500)
     await repo.saveSettings({budgetFen:null})
     assert.deepEqual((await repo.loadSettings()).value,{budgetFen:null,invoiceDate:"issue"})
-  })
-
-  it("extends v2 trees without bringing back deleted categories or overwriting custom data", async () => {
-    const port = new MemoryStorage(), repo = new LedgerRepository(port)
-    const old = [
-      {...category("travel","差旅路费",null),matchPattern:"专门规则"},
-      category("daily","日用",null),
-      category("my-own","超市便利","daily"),
-    ]
-    await port.write("categories.json",{version:1,defaultsVersion:2,categories:old})
-    const first = (await repo.loadCategories()).value
-    assert.deepEqual(first.slice(0,old.length),old)
-    assert.ok(first.some(c=>c.id==="parking"))
-    assert.ok(!first.some(c=>["rail","phone","metro","market"].includes(c.id)))
-    assert.equal(first.filter(c=>c.name==="超市便利").length,1)
-    assert.ok(first.every(item => !item.parentId || first.some(parent => parent.id===item.parentId)))
-    assert.equal(port.writes.filter(p=>p==="rules.json").length,0)
-    await repo.saveCategories(first.filter(c=>c.id!=="parking"))
-    assert.ok(!(await repo.loadCategories()).value.some(c=>c.id==="parking"))
   })
 
   it("replaces settings, icons and rules as whole files", async () => {

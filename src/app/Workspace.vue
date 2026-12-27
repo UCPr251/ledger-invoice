@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, shallowRef } from "vue"
 import App from "@/App.vue"
 import BookPicker from "@/components/BookPicker.vue"
-import { DEFAULT_BOOK, type Book, type BookLibrary } from "@/storage/books.ts"
+import type { Book, BookLibrary } from "@/storage/books.ts"
 import { message, type SaveFile } from "./ledger.ts"
 
 const props = defineProps<{ mobile: boolean, library: BookLibrary, saveFile?: SaveFile }>()
@@ -33,12 +33,12 @@ async function refresh() {
   try {
     const list = await props.library.list()
     if (seq !== sequence) return
-    if (!active.value) {
-      const previous = lastBook()
-      active.value = list.find(item => item.id === previous)?.id ?? DEFAULT_BOOK
-    } else if (!list.some(item => item.id === active.value)) {
-      throw new Error("当前账本尚未同步，请稍后刷新")
+    const previous = active.value || lastBook()
+    if (!list.some(item => item.id === previous)) {
+      select(list[0].id, list)
+      return
     }
+    active.value = previous!
     books.value = list
     failure.value = ""
     app.value?.refresh()

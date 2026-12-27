@@ -1,16 +1,6 @@
 import type { Category, Rule } from "../domain/model.ts"
 import { extraCategories } from "./extra-categories.ts"
 
-export const DEFAULTS_VERSION = 3
-
-const legacyPatterns: Record<string, string> = {
-  travel: "交通|客运|出租|打车",
-  rail: "铁路电子客票|铁路旅客",
-  hotel: "住宿服务|宾馆|酒店",
-  phone: "电信服务|通信服务|话费",
-  post: "收派服务|快递服务|顺丰速运",
-}
-
 /** 越具体的票种放在越深的层级，同层先识别票种再看通用的运输服务。 */
 export function sampleCategories(): Category[] {
   return [
@@ -39,35 +29,4 @@ export function sampleCategories(): Category[] {
 /** 全局示例仅匹配网约车，不再截走所有包含“交通”的票。 */
 export function sampleTravelRule(): Rule {
   return { id: "rule-travel", pattern: "高德打车|滴滴出行|网络预约出租汽车", categoryId: "taxi", enabled: true, sort: 0 }
-}
-
-export function isLegacyRule(rule: Rule) {
-  return rule.id === "rule-travel" && rule.categoryId === "travel" && rule.pattern === legacyPatterns.travel
-}
-
-/** 只更新旧版默认值，保留手动改过的名称、层级、图标、正则与所有历史关联。 */
-export function upgradeCategories(existing: Category[], version = 1): Category[] {
-  const defaults = sampleCategories()
-  const previousNames: Record<string, string> = { rail: "火车票", phone: "通信费" }
-  const result = existing.map(item => {
-    if (version >= 2) return item
-    const next = defaults.find(category => category.id === item.id)
-    if (!next || item.name !== (previousNames[item.id] ?? next.name)
-      || item.matchPattern !== (legacyPatterns[item.id] ?? "")) return item
-    return {
-      ...item, name: next.name, matchPattern: next.matchPattern,
-      parentId: item.id === "rail" && item.parentId === "travel" ? next.parentId : item.parentId,
-    }
-  })
-  const added = new Set(extraCategories().map(c => c.id))
-  if (version < 2) {
-    for (const id of ["intercity","rail","flight","local","taxi","metro","hotel","phone","post","allowance"]) added.add(id)
-  }
-  for (const item of defaults) {
-    if (!added.has(item.id) || result.some(c => c.id === item.id)) continue
-    if (item.parentId && !result.some(c => c.id === item.parentId)) continue
-    if (result.some(c => c.name === item.name && c.parentId === item.parentId)) continue
-    result.push(item)
-  }
-  return result
 }

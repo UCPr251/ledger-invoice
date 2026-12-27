@@ -14,7 +14,6 @@ import type {
 interface ListRead<T> {
   value: T[]
   issues: ReadIssue[]
-  vacant: boolean
   broken: boolean
 }
 
@@ -141,32 +140,31 @@ function mapList<T>(
   mapItem: (item: unknown, file: string, issues: ReadIssue[]) => T | null,
 ): ListRead<T> {
   const list = listDocument(raw, key, file)
-  if (list.broken) return { value: [], issues: list.issues, vacant: false, broken: true }
+  if (list.broken) return { value: [], issues: list.issues, broken: true }
   const value: T[] = []
   for (const item of list.items) {
     const mapped = mapItem(item, file, list.issues)
     if (mapped) value.push(mapped)
   }
-  return { value, issues: list.issues, vacant: list.vacant, broken: false }
+  return { value, issues: list.issues, broken: false }
 }
 
 function listDocument(raw: unknown, key: string, file: string): {
   items: unknown[]
   issues: ReadIssue[]
-  vacant: boolean
   broken: boolean
 } {
-  if (raw == null) return { items: [], issues: [], vacant: true, broken: false }
+  if (raw == null) return { items: [], issues: [], broken: false }
   if (!isRecord(raw)) {
-    return { items: [], issues: [{ file, reason: "文件不是对象" }], vacant: false, broken: true }
+    return { items: [], issues: [{ file, reason: "文件不是对象" }], broken: true }
   }
   if (!(key in raw) || raw[key] == null) {
-    return { items: [], issues: [], vacant: true, broken: false }
+    return { items: [], issues: [], broken: false }
   }
   if (!Array.isArray(raw[key])) {
-    return { items: [], issues: [{ file, reason: `${key} 不是数组` }], vacant: false, broken: true }
+    return { items: [], issues: [{ file, reason: `${key} 不是数组` }], broken: true }
   }
-  return { items: raw[key], issues: [], vacant: raw[key].length === 0, broken: false }
+  return { items: raw[key], issues: [], broken: false }
 }
 
 function categoryFrom(raw: unknown, file: string, issues: ReadIssue[]): Category | null {
