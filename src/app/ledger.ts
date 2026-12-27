@@ -1,3 +1,4 @@
+import { checkLinks, defaultAllowance } from "@/domain/bills/allowance.ts"
 import { computed, inject, markRaw, reactive, ref, shallowRef, type InjectionKey } from "vue"
 import { currentMonthKey, monthRange } from "@/domain/bills/dates.ts"
 import { defaults, type Features, type Trip, type Claim } from "@/domain/model.ts"
@@ -24,6 +25,8 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   const month = ref(currentMonthKey())
   const period = ref({ from: "", to: "" })
   const features = shallowRef<Features>({...defaults})
+  const allowance=shallowRef(defaultAllowance())
+  const claimEditor=shallowRef<{original?:Claim,tripId?:string,invoiceIds?:string[]}|null>(null)
   const claims = shallowRef<Claim[]>([])
   const trips = shallowRef<Trip[]>([])
   const tripId = ref("")
@@ -68,11 +71,12 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
     const reuse = changed && snapshot ? { bills: snapshot, changed } : undefined
     snapshot = undefined
     try {
+      const register=repo.loadInvoiceIndex()
       const [cats, list, index, settings, library, patterns, routes] = await Promise.all([
-        repo.loadCategories(), repo.loadBills(undefined, reuse), repo.loadInvoiceIndex(), repo.loadSettings(), repo.loadIcons(), repo.loadRules(), repo.loadTrips(),
+        repo.loadCategories(), register.then(index=>repo.loadBills(undefined,reuse,index)), register, repo.loadSettings(), repo.loadIcons(), repo.loadRules(), repo.loadTrips(),
       ])
       if (seq !== sequence) return
-      const issues = [cats, list, index, settings, library, patterns].flatMap(r => r.issues)
+      const issues = [cats, list, settings, library, patterns].flatMap(r => r.issues)
       if (issues.length) throw new Error(issues.map(i => i.file + " " + i.reason).join("、"))
       const known = new Set(index.value.map(row => row.id))
       if (list.value.some(b => b.invoiceId && !known.has(b.invoiceId))) {
@@ -83,6 +87,9 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
       if (!flags.trips || !routes.some(t=>t.id===tripId.value)) tripId.value = ""
       if ((!flags.trips && page.value==="trips") || (!flags.invoices && page.value==="invoices")) navigate("month")
       if (!flags.invoices && (batchFiles.value || editor.value?.seed)) close()
+      checkLinks(index.claims,list.value,new Set(routes.map(t=>t.id)))
+      if (!flags.invoices || !flags.claims) claimEditor.value=null
+      allowance.value=settings.value.allowance
       features.value = flags
       trips.value = routes
       claims.value = index.claims
@@ -106,9 +113,16 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
     if (seed) dropPendingInvoice(repo, seed.invoice.id)
     editor.value = null
     batchFiles.value = null
+    claimEditor.value=null
   }
   function edit(bill?: Bill) {
     close()
+    if (bill?.claimId) {
+      const original=claims.value.find(c=>c.id===bill.claimId)
+      if (original && features.value.invoices && features.value.claims) claimEditor.value={original}
+      else notify("请启用报销单后修改这笔差补收入")
+      return
+    }
     editor.value = { bill }
   }
   async function recognize(event: Event) {
@@ -150,7 +164,9 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   return reactive({
     repo: markRaw(repo), bookName: computed(bookName), page, month, period, status, bills, categories, rules, icons, invoices, budget, ready, error,
     editor, batchFiles, invoiceDate, importing, toast, notify, navigate, refresh, refreshLocal, close, edit, recognize, saved, download,
-    features, claims, trips, tripId,
+    features, claims, trips, tripId, allowance, claimEditor,
+    expenseClaims: computed(()=>new Map(claims.value.flatMap(c=>c.lines.flatMap(row=>
+      row.kind==="expense" && row.billId ? [[row.billId,c] as const] : [])))),
     matching: computed(()=>features.value.invoices && features.value.matching),
     claiming: computed(()=>features.value.invoices && features.value.claims),
     claimMap: computed(()=>new Map(claims.value.flatMap(c=>c.invoiceIds.map(id=>[id,c] as const)))),

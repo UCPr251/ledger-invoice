@@ -59,6 +59,7 @@ async function persist(remove = false) {
   try {
     let next: Category[]
     if (remove) {
+      if (c.id==="allowance" && l.claiming) throw new Error("报销单使用此类别记录差补收入，暂不能删除")
       if (l.categories.some(cat => cat.parentId === c.id)) throw new Error("请先移除子类别")
       if (l.rules.some(rule => rule.categoryId === c.id)) throw new Error("请先调整使用此类别的识别规则")
       const found = await l.repo.searchBills({categoryId:c.id})

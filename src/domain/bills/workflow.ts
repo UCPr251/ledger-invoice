@@ -1,3 +1,4 @@
+import { sumLines } from "./allowance.ts"
 import type { Attachment, Bill, Claim, Trip } from "../model.ts"
 import { assertFen } from "../money/money.ts"
 
@@ -31,8 +32,24 @@ export function tripsFrom(raw:unknown) {
 
 export function claimsFrom(raw:unknown, index:readonly {id:string,reimbursed:boolean}[]) {
   const available = new Map(index.map(row=>[row.id,row.reimbursed]))
+  const linked = new Set<string>()
   return records<Claim>(raw,"报销单",row=>{
-    if (!Object.hasOwn(stages,row.state) || !Array.isArray(row.invoiceIds) || !row.invoiceIds.length) throw new Error("请选择发票和报销进度")
+    if (!Object.hasOwn(stages,row.state) || typeof row.tripId!=="string" || !Array.isArray(row.invoiceIds) ||
+        !Array.isArray(row.lines) || typeof row.recordIncome!=="boolean") throw new Error("报销单信息不完整")
+    if (!row.invoiceIds.length && !row.lines.length) throw new Error("请选择发票或添加无票费用")
+    for (const item of row.lines) {
+      if (typeof item?.name!=="string" || !item.name.trim() || typeof item.note!=="string") throw new Error("请填写无票费用名称")
+      if (item.kind==="allowance") continue
+      if (item.kind!=="expense" || typeof item.billId!=="string") throw new Error("无票费用类型错误")
+      if (item.billId) {
+        if (linked.has(item.billId)) throw new Error("同一笔支出不能重复报销")
+        linked.add(item.billId)
+      }
+    }
+    const {allowance}=sumLines(row.lines)
+    assertFen(row.allowancePaidFen)
+    if (row.allowancePaidFen>Math.min(row.paidFen,allowance) || (row.state!=="paid" && (row.paidFen || row.paidOn || row.allowancePaidFen)) ||
+        (row.recordIncome && !row.allowancePaidFen)) throw new Error("请核对实收差补金额")
     for (const id of row.invoiceIds) {
       if (!available.has(id)) throw new Error("发票已移除或已关联其他报销单")
       if (available.get(id) !== (row.state === "paid")) throw new Error("发票与报销单状态不一致")

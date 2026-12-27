@@ -66,7 +66,7 @@ describe("independent books", () => {
     await assert.rejects(library.rename(id,"旅行"),/同名/)
     await assert.rejects(library.create(" 工作 "),/同名/)
     assert.ok(storage.writes.every(name=>!name.includes("个人")))
-    await storage.write("books.json",{version:3,books:[{id:"../",name:"错误"}]})
+    await storage.write("books.json",{version:4,books:[{id:"../",name:"错误"}]})
     await assert.rejects(library.create("新账本"),/无效/)
   })
 

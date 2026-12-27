@@ -20,6 +20,8 @@ const l = useLedger()
         <Glyph name="invoices"/>{{ l.invoiceMap.get(b.invoiceId)?.reimbursed ? '已报销' : '待报销' }}
       </span>
     </template>
+    <span v-else-if="l.claiming && b.claimId" class="tag paid">已到账</span>
+    <span v-else-if="l.claiming && l.expenseClaims.has(b.id)" class="tag" :class="{paid:l.expenseClaims.get(b.id)?.state==='paid'}">{{l.expenseClaims.get(b.id)?.state==='paid'?'已报销':'无票报销'}}</span>
     <span v-else-if="l.matching && b.needsInvoice" class="tag">待补票</span>
     <strong class="amount" :class="{ income: b.type === 'income' }">{{ b.type === 'income' ? '+' : '−' }}{{ money(b.amountFen) }}</strong>
     <Glyph name="right"/>

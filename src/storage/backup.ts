@@ -1,3 +1,5 @@
+import type { Bill } from "../domain/model.ts"
+import { checkLinks } from "../domain/bills/allowance.ts"
 import { tripsFrom, claimsFrom, attachmentPath } from "../domain/bills/workflow.ts"
 import type { BackupEntry } from "../domain/invoices/export-pack.ts"
 import { fileExt } from "../domain/invoices/invoice-export.ts"
@@ -34,7 +36,8 @@ export function validateBackup(entries: readonly BackupEntry[]) {
   const months = normalizeMonths(take("bills/index.json","months"),"bills/index.json")
   const register = take("invoices/index.json","invoices")
   const invoices = normalizeInvoiceIndex(register,"invoices/index.json")
-  if (register) claimsFrom(register.claims,invoices.value)
+  const claims=register ? claimsFrom(register.claims,invoices.value) : []
+  const bills:Bill[]=[]
   const trips = new Set(tripsFrom(take("trips.json","trips")?.trips ?? []).map(t=>t.id))
   const checks = [
     months, invoices, normalizeCategories(categories,"categories.json"),
@@ -57,6 +60,7 @@ export function validateBackup(entries: readonly BackupEntry[]) {
     const path = "bills/" + month + ".json"
     const data = take(path,"bills")
     const rows = normalizeBills(data,path)
+    bills.push(...rows.value)
     for (const b of rows.value) for (const a of b.attachments ?? []) {
       const path = attachmentPath(a.id)
       if (files.get(path)!==a.size || !files.delete(path)) throw new Error("附件缺失、大小不符或重复")
@@ -65,5 +69,6 @@ export function validateBackup(entries: readonly BackupEntry[]) {
       throw new Error("账单或发票引用不完整 " + month)
     }
   }
+  checkLinks(claims,bills,trips)
   if (files.size || documents.size) throw new Error("备份含未知文件或索引不完整")
 }

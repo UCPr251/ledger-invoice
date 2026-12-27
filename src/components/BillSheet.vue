@@ -22,6 +22,7 @@ const touched = new Set<"amount" | "date" | "category" | "remark">()
 const attached = shallowRef(seed)
 const initial = computed(() => bill ? undefined : attached.value?.prefill)
 const id = bill?.id || crypto.randomUUID()
+const linked=computed(()=>l.expenseClaims.get(id))
 const type = ref<BillType>(bill?.type || "expense")
 const amount = ref(bill ? formatFen(bill.amountFen) : seed?.prefill.amountYuan || "")
 const date = ref(bill?.date || seed?.prefill.date || localToday())
@@ -202,9 +203,9 @@ async function remove() {
       <template v-else>
       <div class="switches full">
         <button :aria-pressed="type==='expense'" @click="type='expense'">支出</button>
-        <button :aria-pressed="type==='income'" @click="type='income'">收入</button>
+        <button :disabled="!!linked" :aria-pressed="type==='income'" @click="type='income'">收入</button>
       </div>
-      <label class="money-input">¥<input v-model="amount" @input="touched.add('amount')" inputmode="decimal" aria-label="金额（元）" placeholder="0.00" autocomplete="off" autofocus></label>
+      <label class="money-input">¥<input :readonly="!!linked" v-model="amount" @input="touched.add('amount')" inputmode="decimal" aria-label="金额（元）" placeholder="0.00" autocomplete="off" autofocus></label>
       <p v-if="initial && file?.mime === 'application/pdf'" :class="initial.amountYuan ? 'hint' : 'warn'">
         <template v-if="initial.multiple">这份 PDF 含多张发票。请分别导入单张原件，或核对后手动填写整笔金额。</template>
         <template v-else>
@@ -242,7 +243,8 @@ async function remove() {
         <p v-for="b in similar.slice(0,3)" :key="b.id">{{b.date}} · {{money(b.amountFen)}} {{b.remark || l.categoryMap.get(b.categoryId)?.name}}</p>
       </div>
       </template>
-      <template v-if="l.features.invoices">
+      <small v-if="linked">已关联「{{ linked.name }}」，更改金额、补票或删除前请先解除关联。</small>
+      <template v-else-if="l.features.invoices">
       <input ref="fileInput" type="file" hidden accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" @change="attach">
       <div v-if="invoiceId" class="attachment">
         <div class="line"><button class="file-link grow" :disabled="busy || !file" @click="preview = true"><Glyph name="file"/><span>{{ file?.fileName || '发票文件缺失' }}</span></button>
@@ -285,7 +287,7 @@ async function remove() {
         <button :disabled="busy" @click="deleting = false">取消</button><button class="danger" :disabled="busy" @click="remove">确认删除</button>
       </template>
       <template v-else>
-        <button v-if="bill" class="danger bare" :disabled="busy" @click="deleting = true"><Glyph name="trash"/>删除</button>
+        <button v-if="bill && !linked" class="danger bare" :disabled="busy" @click="deleting = true"><Glyph name="trash"/>删除</button>
         <button :disabled="busy" @click="l.close">取消</button>
         <button class="primary" :disabled="busy" @click="save()">{{ busy ? '处理中…' : target ? '确认补票' : '保存' }}</button>
       </template>

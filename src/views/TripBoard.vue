@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef} from "vue"
 import {message,money,useLedger} from "@/app/ledger.ts"
+import {stages} from "@/domain/bills/workflow.ts"
 import {localToday} from "@/domain/bills/dates.ts"
 import {addFen} from "@/domain/money/money.ts"
+import {tripDefaults,tripDays,sumLines} from "@/domain/bills/allowance.ts"
+import {invoiceGroups,sumGroups} from "@/domain/invoices/register.ts"
 import type {Trip} from "@/domain/model.ts"
 import Sheet from "@/components/Sheet.vue"
 import DateField from "@/components/DateField.vue"
@@ -12,6 +15,15 @@ const l=useLedger()
 const draft=ref<Trip>(), original=shallowRef<Trip>()
 const error=ref(""), busy=ref(false), deleting=ref(false)
 const search=ref("")
+const previews=computed(()=>{
+  const groups=invoiceGroups(l.bills,l.invoices,{from:"",to:""})
+  return Object.fromEntries(l.trips.map(t=>{
+    const {invoices,lines}=tripDefaults(t,l.allowance,l.claims,groups)
+    const allowance=sumLines(lines).allowance
+    const claims=l.claims.filter(c=>c.tripId===t.id)
+    return [t.id,{allowance,total:addFen(sumGroups(invoices),allowance),claims}]
+  }))
+})
 const rows=computed(()=>{
   const stats=new Map(l.trips.map(t=>[t.id,{trip:t,count:0,expense:0,income:0,missing:0,files:new Set<string>()}]))
   for (const b of l.bills) {
@@ -50,12 +62,22 @@ async function save() {
   <div v-if="!rows.length" class="card empty"><Glyph name="trips"/>{{ search ? '没有符合条件的行程' : '创建行程后，记账或批量挂票时可把费用归入同一次出差。' }}</div>
   <div class="work-cards">
     <article v-for="r in rows" :key="r.trip.id" class="card stack">
-      <header class="line"><div class="grow"><h2>{{ r.trip.name }}</h2><small>{{ r.trip.from }} 至 {{ r.trip.to }}</small></div>
+      <header class="line"><div class="grow"><h2>{{ r.trip.name }}</h2><small>{{ r.trip.from }} 至 {{ r.trip.to }} · {{tripDays(r.trip)}} 天</small></div>
         <button class="bare square" :aria-label="'编辑'+r.trip.name" @click="edit(r.trip)"><Glyph name="edit"/></button>
       </header>
       <small v-if="r.trip.note">{{ r.trip.note }}</small>
       <div class="work-figures">
         <div>支出<b>{{ money(r.expense) }}</b></div><div>收入<b class="income">{{ money(r.income) }}</b></div>
+        <template v-if="l.claiming && (previews[r.trip.id].total || !previews[r.trip.id].claims.length)">
+          <div>待申请差补<b>{{money(previews[r.trip.id].allowance)}}</b></div>
+          <div>预计报销含差补<b>{{money(previews[r.trip.id].total)}}</b></div>
+        </template>
+      </div>
+      <div v-if="l.claiming" class="trip-claims">
+        <button v-for="c in previews[r.trip.id].claims" :key="c.id" class="link" @click="l.claimEditor={original:c}">
+          <span>{{c.name}}</span>{{stages[c.state]}} · {{money(c.state==='paid'?c.paidFen:c.requestedFen)}} <Glyph name="right"/>
+        </button>
+        <button @click="l.claimEditor={tripId:r.trip.id}"><Glyph name="plus"/>生成报销单</button>
       </div>
       <div class="line work-links">
         <button class="link" @click="l.navigate('bills',false,'all',r.trip.id)">账单 {{ r.count }} 笔<Glyph name="right"/></button>
@@ -66,7 +88,7 @@ async function save() {
     </article>
   </div>
   <Sheet v-if="draft" :title="deleting?'删除行程':original?'编辑行程':'新建行程'" :busy="busy" @close="draft=undefined">
-    <p v-if="deleting">确定删除「{{draft.name}}」？仍有关联账单时无法删除。</p>
+    <p v-if="deleting">确定删除「{{draft.name}}」？仍有关联账单或报销单时无法删除。</p>
     <template v-else>
       <label class="field">行程名称<input v-model="draft.name" autofocus placeholder="例如，昆明项目验收" maxlength="64"></label>
       <div class="pair"><label class="field">出发日<DateField v-model="draft.from" label="出发日"/></label>

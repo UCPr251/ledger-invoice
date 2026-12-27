@@ -1,3 +1,4 @@
+import { checkSettings, defaultAllowance, incomePrefix } from "../domain/bills/allowance.ts"
 // 读入时补默认值；账单 type 非法或金额不是非负整数分时丢掉该条并记下原因，不让整份文件失败
 
 import { defaults } from "../domain/model.ts"
@@ -20,11 +21,13 @@ interface ListRead<T> {
 }
 
 export function normalizeSettings(raw: unknown, file: string): { value: Settings, issues: ReadIssue[] } {
-  const value: Settings = { budgetFen: null, invoiceDate: "actual" }
+  const value: Settings = { budgetFen: null, invoiceDate: "actual", allowance:defaultAllowance() }
   if (raw == null) return { value, issues: [] }
   if (!isRecord(raw)) {
     return { value, issues: [{ file, reason: "设置不是对象" }] }
   }
+  try { value.allowance=checkSettings(raw.allowance) }
+  catch (e) { return {value,issues:[{file,reason:(e as Error).message}]} }
   if ("features" in raw) {
     const features = raw.features
     if (!isRecord(features) || Object.keys(defaults).some(k=>typeof features[k] !== "boolean")) {
@@ -199,6 +202,10 @@ function categoryFrom(raw: unknown, file: string, issues: ReadIssue[]): Category
 function billFrom(raw: unknown, file: string, issues: ReadIssue[]): Bill | null {
   if (!isRecord(raw)) {
     issues.push({ file, reason: "账单不是对象" })
+    return null
+  }
+  if (text(raw,"id").startsWith(incomePrefix) || "claimId" in raw) {
+    issues.push({file,reason:"自动差补收入不能重复存为普通账单"})
     return null
   }
   if (raw.type !== "income" && raw.type !== "expense") {

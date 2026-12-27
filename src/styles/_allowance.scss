@@ -1,0 +1,26 @@
+.ledger-invoice-host .ledger {
+  .allowance-settings {
+    &.locked { opacity:.55; }
+    .line span { overflow-wrap:anywhere; }
+  }
+  .rate-row { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto; align-items:end; gap:8px; }
+  .trip-claims {
+    display:grid; gap:8px;
+    .link { justify-content:space-between; padding:0; }
+    .link span { overflow:hidden; text-overflow:ellipsis; margin-right:auto; }
+    >button:last-child { color:var(--primary); background:var(--tint); border-color:transparent; }
+  }
+  .claim-editor {
+    .li-sheet { width:min(560px,100%); }
+    .claim-heading, .cost-items { border-top:1px solid var(--line); padding-top:10px; }
+    .claim-picker { max-height: min(36vh,300px); overflow:auto; }
+    .cost-row, .settlement { background:var(--canvas); border-radius:14px; padding:12px; gap:10px; }
+    .cost-row strong { text-align:right; color:var(--primary); overflow-wrap:anywhere; }
+    .cost-row input { background:var(--paper); }
+    .cost-buttons { display:flex; flex-wrap:wrap; gap:8px; }
+    .cost-buttons button { color:var(--primary); white-space:normal; overflow-wrap:anywhere; }
+    .settlement { background:var(--tint); }
+    .claim-total { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px; color:var(--muted); flex-basis:100%; }
+    .claim-total b { color:var(--primary); font-size:18px; overflow-wrap:anywhere; }
+  }
+}

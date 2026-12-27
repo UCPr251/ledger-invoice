@@ -7,6 +7,7 @@ import MonthBoard from "@/views/MonthBoard.vue"
 import BillBoard from "@/views/BillBoard.vue"
 import InvoiceBoard from "@/views/InvoiceBoard.vue"
 import ManageBoard from "@/views/ManageBoard.vue"
+import ClaimEditor from "@/components/ClaimEditor.vue"
 import BatchSheet from "@/components/BatchSheet.vue"
 import BillSheet from "@/components/BillSheet.vue"
 import Glyph from "@/components/Glyph.vue"
@@ -31,7 +32,7 @@ defineExpose({
   <div class="ledger" :class="{ 'is-mobile': mobile }">
     <header class="appbar">
       <button class="brand" :aria-label="'切换账本，当前为'+bookName" :title="bookName" aria-haspopup="dialog"
-        :disabled="l.importing || !!l.editor || !!l.batchFiles" @click="emit('books')">
+        :disabled="l.importing || !!l.editor || !!l.batchFiles || !!l.claimEditor" @click="emit('books')">
         <span><Glyph name="book"/></span><b>{{ bookName }}</b><Glyph name="down"/>
       </button>
       <nav aria-label="账票本" :style="{gridTemplateColumns:'repeat('+(pages.length+1)+',1fr)'}">
@@ -64,7 +65,8 @@ defineExpose({
         </template>
       </div>
     </main>
-    <BatchSheet v-if="l.batchFiles" :files="l.batchFiles"/>
+    <ClaimEditor v-if="l.claimEditor && l.claiming" v-bind="l.claimEditor" @close="l.claimEditor=null"/>
+    <BatchSheet v-else-if="l.batchFiles" :files="l.batchFiles"/>
     <BillSheet v-else-if="l.editor" :key="l.editor.bill?.id || 'new'" :bill="l.editor.bill" :seed="l.editor.seed"/>
     <div v-if="l.toast" class="li-toast" role="status">{{ l.toast }}</div>
   </div>

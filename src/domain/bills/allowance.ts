@@ -1,0 +1,123 @@
+import type { AllowanceSettings, Bill, Claim, ClaimLine, Trip } from "../model.ts"
+import type { InvoiceGroup } from "../invoices/register.ts"
+import { addFen, assertFen, formatFen, parseYuanToFen } from "../money/money.ts"
+
+export function defaultAllowance():AllowanceSettings {
+  return {autoIncome:true,rates:[{name:"差旅补贴",dailyFen:8000}]}
+}
+
+export function checkSettings(raw:unknown):AllowanceSettings {
+  const config=raw as AllowanceSettings
+  if (typeof config?.autoIncome!=="boolean" || !Array.isArray(config.rates)) throw new Error("差补设置不完整")
+  const names=new Set<string>()
+  for (const rate of config.rates) {
+    if (typeof rate?.name!=="string" || !rate.name.trim() || names.has(rate.name.trim())) throw new Error("请填写不同的补贴名称")
+    names.add(rate.name.trim())
+    assertFen(rate.dailyFen)
+    if (!rate.dailyFen) throw new Error("每日标准须大于零")
+  }
+  return config
+}
+
+export function tripDays(trip:Trip) {
+  return (Date.parse(trip.to)-Date.parse(trip.from))/86400000+1
+}
+
+export function parseHalfDays(input:string) {
+  const value=input.trim()
+  if (!/^(?:0|[1-9]\d*)(?:\.[05]0?)?$/.test(value)) throw new Error("天数须为 0.5 天的整数倍")
+  const count=Number(value)*2
+  if (!Number.isSafeInteger(count) || count<1) throw new Error("补贴天数至少为半天")
+  return count
+}
+
+/** 每项按半天数计算，半分进一分。金额全程使用整数。 */
+export function lineAmount(row:ClaimLine) {
+  if (row.kind==="expense") {
+    assertFen(row.amountFen)
+    if (!row.amountFen) throw new Error("费用金额须大于零")
+    return row.amountFen
+  }
+  assertFen(row.dailyFen)
+  if (!row.dailyFen || !Number.isSafeInteger(row.halfDays) || row.halfDays<1) throw new Error("请核对天数和每日标准")
+  const value=Number((BigInt(row.dailyFen)*BigInt(row.halfDays)+1n)/2n)
+  assertFen(value)
+  return value
+}
+
+export function sumLines(lines:readonly ClaimLine[]) {
+  const totals={allowance:0,expense:0,total:0}
+  for (const row of lines) {
+    const value=lineAmount(row)
+    totals[row.kind]=addFen(totals[row.kind],value)
+    totals.total=addFen(totals.total,value)
+  }
+  return totals
+}
+
+export function tripDefaults(trip:Trip, config:AllowanceSettings, claims:readonly Claim[], groups:readonly InvoiceGroup[]) {
+  const used=new Set(claims.flatMap(c=>c.invoiceIds))
+  const names=new Set(claims.filter(c=>c.tripId===trip.id).flatMap(c=>c.lines.filter(row=>row.kind==="allowance").map(row=>row.name)))
+  const invoices=groups.filter(g=>!g.invoice.reimbursed && !used.has(g.invoice.id) && g.bills.some(b=>b.tripId===trip.id && b.type==="expense"))
+  const lines:ClaimLine[]=config.rates.filter(rate=>!names.has(rate.name)).map(rate=>({
+    kind:"allowance",name:rate.name,dailyFen:rate.dailyFen,halfDays:tripDays(trip)*2,note:"",
+  }))
+  return {invoices,lines}
+}
+
+export const incomePrefix="allowance-income-"
+
+/** 收入随报销单一起持久化，固定 ID 使跨月改期、撤销和同步只涉及一次写入。 */
+export function claimIncome(c:Claim): Bill | undefined {
+  if (!c.recordIncome || c.state!=="paid" || !c.allowancePaidFen) return
+  return {id:incomePrefix+c.id,claimId:c.id,date:c.paidOn,amountFen:c.allowancePaidFen,type:"income",
+    categoryId:"allowance",categorySource:"auto",invoiceId:"",remark:"差补 · "+c.name,
+    ...(c.tripId ? {tripId:c.tripId} : {})}
+}
+
+export function checkLinks(claims:readonly Claim[], bills:readonly Bill[], trips:ReadonlySet<string>) {
+  let byId:Map<string,Bill> | undefined
+  for (const c of claims) {
+    if (c.tripId && !trips.has(c.tripId)) throw new Error("报销单的行程已移除或尚未同步")
+    for (const row of c.lines) {
+      if (row.kind!=="expense" || !row.billId) continue
+      byId ??= new Map(bills.map(b=>[b.id,b]))
+      const bill=byId.get(row.billId)
+      if (!bill || bill.type!=="expense" || bill.invoiceId || bill.needsInvoice || row.amountFen!==bill.amountFen) {
+        throw new Error("关联的无票支出已变化，请核对原账单")
+      }
+    }
+  }
+}
+
+export interface LineInput {
+  kind:ClaimLine["kind"]
+  name:string
+  amount:string
+  days:string
+  billId:string
+  note:string
+}
+
+export function parseLine(input:LineInput):ClaimLine {
+  const common={name:input.name.trim(),note:input.note.trim()}
+  const fen=parseYuanToFen(input.amount)
+  if (input.kind==="allowance") return {...common,kind:"allowance",dailyFen:fen,halfDays:parseHalfDays(input.days)}
+  return {...common,kind:"expense",amountFen:fen,billId:input.billId}
+}
+
+export function lineInput(row:ClaimLine):LineInput {
+  const extra=row.kind==="allowance"
+    ? {amount:formatFen(row.dailyFen),days:String(row.halfDays/2),billId:""}
+    : {amount:formatFen(row.amountFen),days:"",billId:row.billId}
+  return {kind:row.kind,name:row.name,note:row.note,...extra}
+}
+
+/** 有差额时不能假定公司扣减的是垫付费用，必须明确差补实收。 */
+export function paidAllowance(amount:string, paid:number, requested:number, allowance:number, total=requested) {
+  if (!allowance) return 0
+  if (!amount.trim() && (paid!==requested || paid!==total || paid<allowance)) throw new Error("请填写实收差补，未收到时填 0")
+  const value=amount.trim() ? parseYuanToFen(amount) : allowance
+  if (value>Math.min(paid,allowance)) throw new Error("实收差补不能超过差补合计或到账金额")
+  return value
+}

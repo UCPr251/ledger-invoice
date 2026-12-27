@@ -2,13 +2,14 @@
 import {ref} from "vue"
 import {message,useLedger} from "@/app/ledger.ts"
 import type {Features} from "@/domain/model.ts"
+import AllowanceSettings from "@/components/AllowanceSettings.vue"
 import Glyph from "@/components/Glyph.vue"
 
 const l = useLedger()
 const saving = ref(false), error = ref("")
 const switches = [
   {key:"invoices",name:"发票功能",icon:"invoices",text:"挂票记账、发票识别、报销状态和导出。关闭后保留已有发票，普通附件仍可使用。"},
-  {key:"claims",name:"报销单",icon:"bills",text:"按批次跟踪提交、退回和到账，核对实收差额。"},
+  {key:"claims",name:"报销单",icon:"bills",text:"发票、差补和无票费用一起提交，跟踪退回、到账和差额。"},
   {key:"matching",name:"待补票匹配",icon:"link",text:"先记支出再补票，导入时推荐可关联的已有账单。"},
   {key:"trips",name:"出差行程",icon:"trips",text:"跨月归集差旅费用，可按行程筛选和导出发票。"},
   {key:"similar",name:"相似账单提醒",icon:"search",text:"新增时提醒日期和金额相近的已有记录，仍可继续保存。"},
@@ -38,4 +39,5 @@ async function toggle(key:keyof Features) {
     </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
   </section>
+  <AllowanceSettings/>
 </template>

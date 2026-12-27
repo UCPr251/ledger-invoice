@@ -20,6 +20,7 @@ export interface Bill {
   remark: string
   invoiceId: string
   tripId?: string
+  claimId?: string
   needsInvoice?: boolean
   attachments?: Attachment[]
   categorySource: CategorySource
@@ -64,7 +65,25 @@ export interface Trip {
   note: string
 }
 
+export interface AllowanceRate {
+  name: string
+  dailyFen: number
+}
+
+export interface AllowanceSettings {
+  rates: AllowanceRate[]
+  autoIncome: boolean
+}
+
+export type ClaimLine =
+  | { kind:"allowance", name:string, dailyFen:number, halfDays:number, note:string }
+  | { kind:"expense", name:string, amountFen:number, billId:string, note:string }
+
 export interface Claim {
+  tripId: string
+  lines: ClaimLine[]
+  allowancePaidFen: number
+  recordIncome: boolean
   id: string
   name: string
   state: "draft" | "submitted" | "returned" | "paid"
@@ -87,6 +106,7 @@ export interface Features {
 export const defaults: Features = {invoices:true,trips:false,claims:false,matching:false,similar:true}
 
 export interface Settings {
+  allowance: AllowanceSettings
   features?: Features
   budgetFen: number | null
   invoiceDate: InvoiceDatePreference

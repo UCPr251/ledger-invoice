@@ -1,3 +1,4 @@
+import { defaultAllowance } from "../../src/domain/bills/allowance.ts"
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import type { Bill, Category, InvoiceMeta } from "../../src/domain/model.ts"
@@ -227,7 +228,7 @@ describe("bill files", () => {
       { date: "2026-11-20", expenseFen: 0, incomeFen: 20 },
     ])
     assert.deepEqual(monthFiles(port.reads), ["bills/2026-11.json"])
-    assert.equal(port.reads.some((name) => name.startsWith("invoices/")), false)
+    assert.deepEqual(port.reads.filter(name=>name.startsWith("invoices/")), ["invoices/index.json"])
 
     const byMeal = await repo.searchBills({ categoryId: "meal" })
     assert.deepEqual(byMeal.value.map((item) => item.id).sort(), ["dec-meal", "nov-breakfast"])
@@ -348,12 +349,12 @@ describe("categories and rules", () => {
 
   it("persists invoice date preference independently of budget changes", async () => {
     const port = new MemoryStorage(), repo = new LedgerRepository(port)
-    await port.write("settings.json",{version:1,budgetFen:2500})
+    await port.write("settings.json",{version:2,budgetFen:2500,allowance:defaultAllowance()})
     assert.equal((await repo.loadSettings()).value.invoiceDate,"actual")
     await repo.saveSettings({invoiceDate:"issue"})
     assert.equal((await repo.loadSettings()).value.budgetFen,2500)
     await repo.saveSettings({budgetFen:null})
-    assert.deepEqual((await repo.loadSettings()).value,{budgetFen:null,invoiceDate:"issue"})
+    assert.deepEqual((await repo.loadSettings()).value,{budgetFen:null,invoiceDate:"issue",allowance:{autoIncome:true,rates:[{name:"差旅补贴",dailyFen:8000}]}})
   })
 
   it("replaces settings, icons and rules as whole files", async () => {
@@ -401,7 +402,7 @@ describe("partial files", () => {
   it("fills missing fields from objects and JSON strings", async () => {
     const port = new MemoryStorage()
     const repo = new LedgerRepository(port)
-    await port.write("settings.json", JSON.stringify({ version: 1 }))
+    await port.write("settings.json", JSON.stringify({ version: 2, allowance:defaultAllowance() }))
     await port.write("categories.json", {
       version: 1,
       categories: [{ id: "c1", name: "只剩名字" }],

@@ -1,3 +1,4 @@
+import { checkLinks, checkSettings, claimIncome, defaultAllowance, incomePrefix } from "../domain/bills/allowance.ts"
 import type {
   Bill,
   Attachment, Trip, Claim,
@@ -80,7 +81,7 @@ export class LedgerRepository {
 
   async loadSettings(): Promise<Stored<Settings>> {
     const parsed = await this.readDocument(SETTINGS_FILE)
-    if (parsed.broken) return { value: { budgetFen: null, invoiceDate: "actual" }, issues: parsed.issues }
+    if (parsed.broken) return { value: { budgetFen: null, invoiceDate: "actual", allowance:defaultAllowance() }, issues: parsed.issues }
     const normalized = normalizeSettings(parsed.value, SETTINGS_FILE)
     return { value: normalized.value, issues: [...parsed.issues, ...normalized.issues] }
   }
@@ -90,7 +91,8 @@ export class LedgerRepository {
     if (current.issues.length) throw new Error("设置读取失败，无法保存")
     const settings = { ...current.value, ...changes }
     if (settings.budgetFen !== null) assertFen(settings.budgetFen)
-    await this.port.write(SETTINGS_FILE, { version: 1, ...settings })
+    checkSettings(settings.allowance)
+    await this.port.write(SETTINGS_FILE, { version: 2, ...settings })
   }
 
   async loadCategories(): Promise<Stored<Category[]>> {
@@ -136,6 +138,7 @@ export class LedgerRepository {
   async loadBills(
     range?: { from?: string, to?: string },
     reuse?: { bills: readonly Bill[], changed: ReadonlySet<string> },
+    register?: {claims:Claim[],issues:ReadIssue[]},
   ): Promise<Stored<Bill[]>> {
     const index = await this.readIndex()
     if (index.broken) return { value: [], issues: index.issues }
@@ -153,6 +156,7 @@ export class LedgerRepository {
     const byMonth = new Map<string, Bill[]>()
     if (reuse) {
       for (const bill of reuse.bills) {
+        if (bill.claimId) continue
         const month = bill.date.slice(0, 7)
         if (reuse.changed.has(month)) continue
         const list = byMonth.get(month) ?? []
@@ -178,7 +182,28 @@ export class LedgerRepository {
         issues.push(...result.issues)
       }
     }
+    const source=register ?? await this.loadInvoiceIndex()
+    issues.push(...source.issues)
+    for (const claim of source.claims) {
+      const income=claimIncome(claim)
+      if (!income) continue
+      const month=income.date.slice(0,7)
+      if ((!from || month>=from) && (!to || month<=to)) bills.push(income)
+    }
     return { value: bills, issues }
+  }
+
+  private checkManual(bill:Pick<Bill,"id"|"claimId">) {
+    if (bill.claimId || bill.id.startsWith(incomePrefix)) throw new Error("请在报销单中修改差补收入")
+  }
+
+  private async checkExpenseLink(original: Bill, next?: Bill) {
+    if (original.type!=="expense" || original.invoiceId || original.needsInvoice) return
+    if (next && next.type==="expense" && !next.invoiceId && !next.needsInvoice && next.amountFen===original.amountFen) return
+    const {claims}=await this.requireRegister()
+    if (claims.some(c=>c.lines.some(row=>row.kind==="expense" && row.billId===original.id))) {
+      throw new Error("无票支出已关联报销单，请先在报销单中移除")
+    }
   }
 
   private async checkTrips(rows:readonly Bill[]) {
@@ -200,6 +225,8 @@ export class LedgerRepository {
    */
   async saveBill(bill: Bill, original?: Bill | null): Promise<void> {
     assertFen(bill.amountFen)
+    this.checkManual(bill)
+    if (original && original.id!==bill.id) throw new Error("原账单标识已改变")
     await this.checkTrips([bill])
     if (original?.invoiceId && original.invoiceId !== bill.invoiceId) await this.checkUnlink(original)
     const month = billMonth(bill.date)
@@ -218,6 +245,8 @@ export class LedgerRepository {
     if (original && previous === month) checkOriginal(original, current)
     const next = current.slice()
     const at = next.findIndex((item) => item.id === bill.id)
+    const source=original ?? current[at]
+    if (source) await this.checkExpenseLink(source,bill)
     if (at >= 0) next[at] = bill
     else next.push(bill)
     await this.port.write(monthFile(month), { version: 1, bills: next })
@@ -290,7 +319,7 @@ export class LedgerRepository {
       const latest = await this.requireRegister()
       if (JSON.stringify([latest.value,latest.claims]) !== JSON.stringify([original,claims])) throw new Error("发票清单已更改，请重新核对")
       await this.writeRegister(index,claims)
-      undo.push(() => original.length
+      undo.push(() => original.length || claims.length
         ? this.writeRegister(original,claims)
         : this.port.remove(INVOICE_INDEX_FILE))
       await this.saveSplit(bills,entries.flatMap(e=>e.original ? [e.original] : []))
@@ -308,6 +337,8 @@ export class LedgerRepository {
   async saveSplit(rows: readonly Bill[], originals: readonly Bill[] = []) {
     const index = await this.readIndex()
     if (index.broken || index.issues.length) throw new Error("无法读取账单月份索引")
+    for (const row of rows) this.checkManual(row)
+    for (const old of originals) await this.checkExpenseLink(old,rows.find(b=>b.id===old.id))
     await this.checkTrips(rows)
     if (new Set(rows.map(b=>b.id)).size !== rows.length) throw new Error("同一账单不能重复补票")
     const grouped = new Map<string, Bill[]>()
@@ -346,6 +377,7 @@ export class LedgerRepository {
 
   /** 只改日期所在月，该月删空后才从月份索引里去掉；发票无人引用时一并删掉 */
   async deleteBill(id: string, date: string, original?: Bill): Promise<void> {
+    this.checkManual({id})
     const month = billMonth(date)
     const file = monthFile(month)
     const index = await this.readIndex()
@@ -354,6 +386,7 @@ export class LedgerRepository {
     const bills = await this.requireBills(file, "已取消删除", !months.includes(month))
     if (original) checkOriginal(original, bills)
     const removed = bills.find((item) => item.id === id)
+    if (removed) await this.checkExpenseLink(removed)
     if (removed?.invoiceId) await this.checkUnlink(removed)
     const next = bills.filter((item) => item.id !== id)
     if (next.length === bills.length) return
@@ -418,7 +451,7 @@ export class LedgerRepository {
 
   private writeRegister(invoices:InvoiceIndexRow[], claims:Claim[]) {
     claimsFrom(claims,invoices)
-    return this.port.write(INVOICE_INDEX_FILE, {version:2,invoices,claims})
+    return this.port.write(INVOICE_INDEX_FILE, {version:3,invoices,claims})
   }
 
   private async checkUnlink(bill:Bill) {
@@ -429,7 +462,7 @@ export class LedgerRepository {
     }
   }
 
-  /** 报销单与发票状态一次写入。删除报销单只解除关联，保留现有状态。 */
+  /** 报销单、发票状态和差补收入一次写入。删除时保留发票状态，撤销自动收入。 */
   async changeClaim(next:Claim|null, original?:Claim) {
     const {value:rows,claims} = await this.requireRegister()
     const old = claims.find(c=>c.id===(original?.id ?? next?.id))
@@ -438,6 +471,8 @@ export class LedgerRepository {
     }
     const kept = claims.filter(c=>c!==old)
     if (next) {
+      const hasBills=next.lines.some(line=>line.kind==="expense" && line.billId)
+      const checked=next.tripId || hasBills ? JSON.stringify([rows,claims]) : ""
       for (const row of rows) {
         if (next.invoiceIds.includes(row.id)) {
           if (!old?.invoiceIds.includes(row.id) && row.reimbursed) throw new Error("已报销的发票不能再次申请")
@@ -445,6 +480,14 @@ export class LedgerRepository {
         } else if (old?.invoiceIds.includes(row.id)) row.reimbursed = false
       }
       kept.unshift(next)
+      if (checked) {
+        const bills=hasBills ? await this.loadBills(undefined,undefined,{claims,issues:[]}) : {value:[],issues:[]}
+        if (bills.issues.length) throw new Error("无法核对关联账单")
+        const trips=next.tripId ? await this.loadTrips() : []
+        checkLinks([next],bills.value,new Set(trips.map(t=>t.id)))
+        const latest=await this.requireRegister()
+        if (JSON.stringify([latest.value,latest.claims])!==checked) throw new Error("报销记录已更改，请刷新后重试")
+      }
     }
     await this.writeRegister(rows,kept)
   }
@@ -462,7 +505,9 @@ export class LedgerRepository {
       throw new Error("行程已更改，请刷新后重试")
     }
     if (!next) {
-      const bills = await this.loadBills()
+      const register=await this.requireRegister()
+      if (register.claims.some(c=>c.tripId===old?.id)) throw new Error("请先解除报销单与行程的关联")
+      const bills = await this.loadBills(undefined,undefined,register)
       if (bills.issues.length || bills.value.some(b=>b.tripId===old?.id)) throw new Error("请先解除账单与行程的关联")
     }
     const kept = trips.filter(t=>t!==old)
@@ -675,15 +720,14 @@ export class LedgerRepository {
     invoices: InvoiceIndexRow[]
     issues: ReadIssue[]
   }> {
-    const bills = await this.loadBills(query)
+    const invoices=await this.loadInvoiceIndex()
+    const bills = await this.loadBills(query,undefined,invoices)
     const categories = await this.loadCategories()
-    const invoices = query.text?.trim() && bills.value.some(b => b.invoiceId)
-      ? await this.loadInvoiceIndex() : { value: [], issues: [] }
     return {
       bills: bills.value,
       categories: categories.value,
       invoices: invoices.value,
-      issues: [...bills.issues, ...categories.issues, ...invoices.issues],
+      issues: [...bills.issues, ...categories.issues],
     }
   }
 
