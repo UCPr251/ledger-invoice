@@ -5,7 +5,7 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs"
 import { matchText } from "../../src/domain/categories/match.ts"
 import { pageText } from "../../src/domain/invoices/pdf-layout.ts"
 import { parseYuanToFen } from "../../src/domain/money/money.ts"
-import { parseInvoiceText, preferredInvoiceDate, splitInvoiceLines } from "../../src/domain/invoices/invoice-parse.ts"
+import { invoiceRemark, parseInvoiceText, preferredInvoiceDate, splitInvoiceLines } from "../../src/domain/invoices/invoice-parse.ts"
 import { sampleCategories, sampleTravelRule } from "../../src/storage/sample.ts"
 
 const RIDE_PDF = "test/fixtures/ride.pdf"
@@ -149,5 +149,17 @@ describe("invoice text parser", () => {
     if (!existsSync(SERVICE_PDF)) return
     const text = await pdfText(SERVICE_PDF)
     assert.equal(parseInvoiceText(text).totalFen, 8000)
+  })
+})
+
+describe("journey remarks", () => {
+  it("recognizes separated railway stations and train numbers", () => {
+    assert.equal(invoiceRemark("发票号码:123456 重庆西 站 昆明南 站 G2885 电子发票（铁路电子客票）"), "重庆西站 → 昆明南站")
+    assert.equal(invoiceRemark("铁路电子客票 昆 明 南 站 D235 玉 溪 站"), "昆明南站 → 玉溪站")
+    assert.equal(invoiceRemark("电子发票（铁路电子客票）玉溪站 → 昆明站"), "玉溪站 → 昆明站")
+    assert.equal(invoiceRemark("铁路电子客票 发站：西安北站 到站：北京西站"), "西安北站 → 北京西站")
+    assert.equal(invoiceRemark("铁路电子客票 单站 G235"), "")
+    assert.equal(invoiceRemark("网约车 重庆西站 昆明南站"), "")
+    assert.equal(invoiceRemark("车费 2026-10-01 车站 酒店 无 其他"), "车站 → 酒店")
   })
 })

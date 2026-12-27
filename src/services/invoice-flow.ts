@@ -1,5 +1,5 @@
 import { sha256Hex } from "@/domain/invoices/hash.ts"
-import { parseInvoiceText, preferredInvoiceDate, splitInvoiceLines, type InvoiceActivity } from "@/domain/invoices/invoice-parse.ts"
+import { invoiceRemark, parseInvoiceText, preferredInvoiceDate, splitInvoiceLines, type InvoiceActivity } from "@/domain/invoices/invoice-parse.ts"
 import { matchText } from "@/domain/categories/match.ts"
 import { formatFen } from "@/domain/money/money.ts"
 import type { Bill, Category, InvoiceMeta, Rule, InvoiceDatePreference } from "@/domain/model.ts"
@@ -109,7 +109,7 @@ export async function importInvoiceFile(
     date, issueDate: parsed.issueDate, activity: parsed.activity, railFare: parsed.railFare, multiple: parsed.multiple,
     categoryId: matched.categoryId,
     categorySource: matched.categoryId ? "auto" : "manual",
-    remark: "",
+    remark: parsed.multiple ? "" : invoiceRemark(text),
     invoiceId: invoice.id,
   }
   let duplicateBills: Bill[] = []

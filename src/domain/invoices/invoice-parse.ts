@@ -252,6 +252,19 @@ interface TravelLeg {
   remark: string
 }
 
+/** 铁路电子客票中的站名和“站”常被拆成不同的 PDF 文本块。 */
+export function invoiceRemark(text: string): string {
+  const compact = text.replace(/\s+/g, "")
+  if (compact.includes("铁路电子客票")) {
+    const stations = compact.replace(/铁路电子客票|(?:出发|发)站[:：]?/g, " ")
+    const route = /(?:^|[^\p{Script=Han}])([\p{Script=Han}·]{1,12}?站)(?:[-—→]+|[GDCZTKYS]\d{1,5}|至|到达站[:：]?|到站[:：]?)?([\p{Script=Han}·]{1,12}?站)/u.exec(stations)
+    if (!route || route[1] === route[2]) return ""
+    return route[1] + " → " + route[2]
+  }
+  const legs = travelLegs(text)
+  return legs.length === 1 ? legs[0].remark : ""
+}
+
 function travelLegs(text: string): TravelLeg[] {
   const norm = normalizeText(text)
   const fee = norm.indexOf("费")

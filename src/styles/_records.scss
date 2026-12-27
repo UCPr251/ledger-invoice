@@ -95,9 +95,16 @@
   .quick button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .drop { padding: 15px 0; border: 1px dashed var(--primary); background: var(--hover); color: var(--primary); }
   .attachment, .split-row { padding: 12px; background: var(--canvas); border-radius: 10px; }
-  .attachment .actions { flex-wrap: wrap; margin-top: 7px; }
+  .attachment { container-type: inline-size; container-name: attachment; }
   .claim-state { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 10px; font-size: 13px; }
+  .claim-state .link { gap: 0; }
+  .claim-state .switches { margin-left: auto; }
   .claim-state .switches button { padding-inline: 10px; }
+  @container attachment (max-width: 355px) {
+    .claim-state { gap: 4px; }
+    .claim-state .link span { display: none; }
+    .claim-state .switches button { padding-inline: 5px; font-size: 12px; }
+  }
   .date-options button { white-space: normal; padding-inline: 4px; }
   .branch { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
   .branch:last-child { border: 0; }
