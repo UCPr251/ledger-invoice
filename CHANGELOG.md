@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.0
+
+- Start a reimbursement request from a trip with eligible invoices and daily allowances.
+- Configure multiple daily rates per book and adjust individual requests in half-day increments.
+- Include expenses without invoices, optionally linking existing expenses. A request can contain only these items.
+- Record the actual allowance as income on the settlement date. Edits, reversals and deletions update the same entry.
+- Update the book catalog, settings, invoice register and backup formats. Convert previous data separately.
+
 ## v0.4.0
 
 - Configure invoices, trips, reimbursement requests, matching and duplicate warnings per book.
