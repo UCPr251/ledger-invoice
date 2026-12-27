@@ -13,7 +13,9 @@
   .claim-editor {
     .li-sheet { width:min(560px,100%); }
     .claim-heading, .cost-items { border-top:1px solid var(--line); padding-top:10px; }
-    .claim-picker { max-height: min(36vh,300px); overflow:auto; }
+    input[type="search"] { box-sizing:border-box; }
+    // 表单较长时由弹窗滚动，避免带滚动条的发票列表被压到零高度。
+    .claim-picker { flex:none; max-height: min(36vh,300px); overflow:auto; }
     .cost-row, .settlement { background:var(--canvas); border-radius:14px; padding:12px; gap:10px; }
     .cost-row strong { text-align:right; color:var(--primary); overflow-wrap:anywhere; }
     .cost-row input { background:var(--paper); }

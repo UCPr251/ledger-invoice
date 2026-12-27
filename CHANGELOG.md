@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.5.1
+
+- Keep the expanded invoice list visible in long reimbursement forms and fit the search field within the dialog.
+
 ## v0.5.0
 
 - Start a reimbursement request from a trip with eligible invoices and daily allowances.
