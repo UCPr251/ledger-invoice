@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.4.0
+
+- Configure invoices, trips, reimbursement requests, matching and duplicate warnings per book.
+- Attach multiple supporting files independently of the single invoice on each bill.
+- Link individual and batch imports to existing expenses without creating duplicate bills.
+- Track cross-month trips, submit invoice groups and record actual reimbursement amounts.
+- Reconstruct wrapped taxi addresses across different vehicle classes and parse route notes.
+- Filter bills by clicking a trend bar or category segment.
+- Change the catalog, bill and backup formats. Conversion is separate from the plugin.
+
 ## v0.3.0
 
 - Store all books under independent ID directories. The catalog format changed. Export each book before upgrading.

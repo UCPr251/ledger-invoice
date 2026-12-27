@@ -23,9 +23,15 @@ Select the book name in the upper left to create, switch, rename or delete books
 
 A new invoice starts as pending. All entries linked to it share one status. You can change it in the bill editor and save or cancel the change. The selected date range limits the sum of linked amounts. Each original is exported once. Entries without invoices do not appear in the reimbursement list. Reimbursement does not change income or spending.
 
+## Optional features
+
+Use **管理 → 功能** to configure each book. Invoices and similar-entry warnings are on by default. Enable trips, reimbursement requests and matching to bills that still need an invoice for a travel book. Turn invoices off for everyday use. Existing data stays in the book. Each entry may link one invoice and multiple separate attachments.
+
+Trips group expenses across months and link to filtered bills and exports. Match an imported PDF to an existing expense with **补到此笔** to keep the recorded amount, date and attachments. Requests track submission, returns and settlement with differences between requested and received amounts. Settling updates the linked invoices without adding income. Click a trend bar to filter dates or a ring segment to filter a category.
+
 ## Storage
 
-Version 0.3.0 stores each book under `data/storage/petal/ledger-invoice/books/<id>/`. Export each book before upgrading from earlier versions. The plugin does not migrate previous directories automatically. The synced `books.json` catalog contains book names and IDs. Amounts use integer fen. Let workspace sync finish before switching devices. Removing the last link to an invoice also removes its original file. Back up your ledger before confirming a full restore, which replaces the current book.
+Version 0.4.0 changes the catalog, bill and ZIP formats. Older storage and backups require separate conversion. The plugin stores each book under `data/storage/petal/ledger-invoice/books/<id>/`. Keep a copy of your old plugin and data before upgrading. The plugin does not migrate previous directories automatically. The synced `books.json` catalog contains book names and IDs. Amounts use integer fen. Let workspace sync finish before switching devices. Removing the last link to an invoice also removes its original file. Back up your ledger before confirming a full restore, which replaces the current book.
 
 ## Development
 
