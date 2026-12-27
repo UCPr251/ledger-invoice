@@ -35,7 +35,7 @@ const ticks = computed(() => {
       </div>
       <div class="points">
         <button v-for="(d,i) in series.data" :key="d.label" :aria-label="d.title+' 支出'+money(d.expenseFen)+' 收入'+money(d.incomeFen)"
-          @pointerenter="hover = i" @focus="hover = i" @blur="hover = undefined" @click="hover = i">
+          @pointerenter="hover = i" @focus="hover = i" @blur="hover = undefined" @click="l.period = {from:d.from,to:d.to}; hover = undefined">
           <i v-if="d.expenseFen" :style="{height:d.expenseFen/max*100+'%'}"/>
           <i v-if="d.incomeFen" class="bar-in" :style="{height:d.incomeFen/max*100+'%'}"/>
           <span v-if="hover === i" :class="{ flip: i >= series.data.length/2 }">{{ d.title }}<br>支出 {{ money(d.expenseFen) }}<br>收入 {{ money(d.incomeFen) }}</span>

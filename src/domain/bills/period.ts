@@ -38,7 +38,10 @@ export function periodSeries(days: BillSummary["byDate"], from: string, to: stri
     const last = Math.min(n+step-1,scale(end))
     const format = unit === "年" ? String : unit === "月" ? monthLabel : iso
     const label = format(n)
+    const boundary = (x:number) => unit === "年" ? x+"-01-01" : unit === "月" ? monthLabel(x)+"-01" : iso(x)
     return {
+      from:i===0 && from ? start : boundary(n),
+      to: last===scale(end) && to ? end : iso(epoch(boundary(last+1))-1),
       label, title: n === last ? label : label + " 至 " + format(last),
       expenseFen:0, incomeFen:0,
     }

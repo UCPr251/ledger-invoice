@@ -14,10 +14,11 @@ import Glyph from "@/components/Glyph.vue"
 const l = useLedger()
 const text = ref(""), category = ref(""), type = ref<BillType | "">(""), attachment = ref("")
 const filtered = computed(() => {
-  const rows = searchBills(l.bills, l.categories, l.invoices, {
-    ...l.period, text: text.value, categoryId: category.value, type: type.value || undefined,
+  let rows = searchBills(l.bills, l.categories, l.invoices, {
+    ...l.period, text: text.value, categoryId: exact.value ? "" : category.value, type: type.value || undefined,
     hasInvoice: attachment.value ? attachment.value !== "none" : undefined,
   })
+  if (exact.value) rows = rows.filter(b => b.categoryId === category.value)
   if (!["paid","pending"].includes(attachment.value)) return rows
   return rows.filter(b => b.invoiceIds.some(id => l.invoiceMap.get(id)?.reimbursed === (attachment.value === "paid")))
 })
@@ -39,7 +40,14 @@ const groups = computed(() => {
   }
   return Array.from(byDay)
 })
+const exact = ref(false)
+function slice(id:string,kind:BillType) {
+  category.value = id
+  exact.value = true
+  type.value = kind
+}
 function reset() {
+  exact.value = false
   text.value = category.value = attachment.value = ""
   type.value = ""
   l.period = {from:"", to:""}
@@ -52,9 +60,10 @@ function reset() {
     <div class="filters">
       <label class="search"><Glyph name="search"/><input v-model="text" type="search" aria-label="搜索账单" placeholder="备注、类别、发票号码或文件名"></label>
       <LedgerSelect v-model="type" label="收支类型" placeholder="全部收支" :options="{expense:'支出',income:'收入'}"/>
-      <LedgerSelect v-model="category" label="筛选类别" placeholder="全部类别"/>
+      <LedgerSelect v-model="category" :placeholder="exact && !category ? '未分类' : '全部类别'" @update:model-value="exact = false" label="筛选类别"/>
       <LedgerSelect v-model="attachment" label="发票状态" placeholder="全部票据" :options="{yes:'有发票',none:'无发票',pending:'待报销',paid:'已报销'}"/>
     </div>
+    <div v-if="exact"><button class="tag paid" @click="category = ''; exact = false">仅此类别 · {{ l.categoryMap.get(category)?.name || '未分类' }} ×</button></div>
     <div class="summary" aria-live="polite"><span>{{ filtered.length }} 笔</span>
       <span>支出 <b>{{ money(summary.expenseFen) }}</b></span><span>收入 <b class="income">{{ money(summary.incomeFen) }}</b></span>
       <span>结余 <b>{{ net < 0 ? '−' : '' }}{{ money(Math.abs(net)) }}</b></span>
@@ -63,7 +72,7 @@ function reset() {
   </section>
   <div v-if="filtered.length && charts" class="overview range-charts">
     <RangeBars :days="summary.byDate"/>
-    <CategoryPieChart :items="summary.byCategory" :total="summary.expenseFen" :income="summary.incomeFen"/>
+    <CategoryPieChart interactive @filter="slice" :items="summary.byCategory" :total="summary.expenseFen" :income="summary.incomeFen"/>
   </div>
   <section v-if="filtered.length" class="card records">
     <header class="line list-order"><h2>账单明细</h2>
