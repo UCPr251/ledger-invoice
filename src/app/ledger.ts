@@ -1,5 +1,6 @@
 import { computed, inject, markRaw, reactive, ref, shallowRef, type InjectionKey } from "vue"
 import { currentMonthKey, monthRange } from "@/domain/bills/dates.ts"
+import { defaults, type Features, type Trip, type Claim } from "@/domain/model.ts"
 import type { Bill, Category, CustomIcon, Rule, InvoiceDatePreference } from "@/domain/model.ts"
 import type { InvoiceIndexRow } from "@/storage/normalize.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
@@ -7,7 +8,7 @@ import { newest, type Status } from "@/domain/invoices/register.ts"
 import { formatFen } from "@/domain/money/money.ts"
 import { dropPendingInvoice, importInvoiceFile, type ImportInvoiceResult } from "@/services/invoice-flow.ts"
 
-export type Page = "month" | "bills" | "invoices" | "manage"
+export type Page = "month" | "bills" | "invoices" | "trips" | "manage"
 export type SaveFile = (bytes: Uint8Array, name: string, mime: string) => Promise<void>
 
 export function money(fen: number) {
@@ -22,6 +23,10 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   const page = ref<Page>("month")
   const month = ref(currentMonthKey())
   const period = ref({ from: "", to: "" })
+  const features = shallowRef<Features>({...defaults})
+  const claims = shallowRef<Claim[]>([])
+  const trips = shallowRef<Trip[]>([])
+  const tripId = ref("")
   const status = ref<Status>("all")
   const bills = shallowRef<Bill[]>([])
   const categories = shallowRef<Category[]>([])
@@ -45,7 +50,8 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
     timer = setTimeout(() => { toast.value = "" }, 2800)
   }
 
-  function navigate(target: Page, forMonth = false, filter: Status = "all") {
+  function navigate(target: Page, forMonth = false, filter: Status = "all", trip = "") {
+    tripId.value = trip
     period.value = forMonth ? monthRange(month.value) : { from: "", to: "" }
     status.value = filter
     page.value = target
@@ -62,16 +68,24 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
     const reuse = changed && snapshot ? { bills: snapshot, changed } : undefined
     snapshot = undefined
     try {
-      const [cats, list, index, settings, library, patterns] = await Promise.all([
-        repo.loadCategories(), repo.loadBills(undefined, reuse), repo.loadInvoiceIndex(), repo.loadSettings(), repo.loadIcons(), repo.loadRules(),
+      const [cats, list, index, settings, library, patterns, routes] = await Promise.all([
+        repo.loadCategories(), repo.loadBills(undefined, reuse), repo.loadInvoiceIndex(), repo.loadSettings(), repo.loadIcons(), repo.loadRules(), repo.loadTrips(),
       ])
       if (seq !== sequence) return
       const issues = [cats, list, index, settings, library, patterns].flatMap(r => r.issues)
       if (issues.length) throw new Error(issues.map(i => i.file + " " + i.reason).join("、"))
       const known = new Set(index.value.map(row => row.id))
-      if (list.value.some(b => b.invoiceIds.some(id => !known.has(id)))) {
+      if (list.value.some(b => b.invoiceId && !known.has(b.invoiceId))) {
         throw new Error("关联发票尚未同步完整，请稍后重试")
       }
+      const flags = settings.value.features ?? {...defaults}
+      if (list.value.some(b=>b.tripId && !routes.some(t=>t.id===b.tripId))) throw new Error("行程尚未同步完整")
+      if (!flags.trips || !routes.some(t=>t.id===tripId.value)) tripId.value = ""
+      if ((!flags.trips && page.value==="trips") || (!flags.invoices && page.value==="invoices")) navigate("month")
+      if (!flags.invoices && (batchFiles.value || editor.value?.seed)) close()
+      features.value = flags
+      trips.value = routes
+      claims.value = index.claims
       categories.value = cats.value
       snapshot = list.value
       bills.value = list.value.slice().reverse().sort(newest)
@@ -102,7 +116,7 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
     const files = Array.from(input.files ?? [])
     const file = files[0]
     input.value = ""
-    if (!file || importing.value || batchFiles.value) return
+    if (!features.value.invoices || !file || importing.value || batchFiles.value) return
     if (files.length > 1) {
       batchFiles.value = files
       return
@@ -136,6 +150,11 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   return reactive({
     repo: markRaw(repo), bookName: computed(bookName), page, month, period, status, bills, categories, rules, icons, invoices, budget, ready, error,
     editor, batchFiles, invoiceDate, importing, toast, notify, navigate, refresh, refreshLocal, close, edit, recognize, saved, download,
+    features, claims, trips, tripId,
+    matching: computed(()=>features.value.invoices && features.value.matching),
+    claiming: computed(()=>features.value.invoices && features.value.claims),
+    claimMap: computed(()=>new Map(claims.value.flatMap(c=>c.invoiceIds.map(id=>[id,c] as const)))),
+    tripOptions: computed(()=>Object.fromEntries(trips.value.map(t=>[t.id,t.name])) as Record<string,string>),
     categoryMap: computed(() => new Map(categories.value.map(item => [item.id, item]))),
     invoiceMap: computed(() => new Map(invoices.value.map(item => [item.id, item]))),
     dispose() { ++sequence; close(); clearTimeout(timer) },

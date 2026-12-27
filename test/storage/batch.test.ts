@@ -7,7 +7,7 @@ function item(id:string, date="2026-01-10", hash=id, number=id): BatchEntry {
   return {
     invoice:{id,fileName:id+".pdf",mime:"application/pdf",contentHash:hash,invoiceNumber:number,text:"票面"},
     source:new Blob(["file-" + id]),reimbursed:true,
-    bill:{id:"bill"+id,type:"expense",amountFen:1200,date,categoryId:"",categorySource:"manual",invoiceIds:[id],remark:"核对后"},
+    bill:{id:"bill"+id,type:"expense",amountFen:1200,date,categoryId:"",categorySource:"manual",invoiceId: id,remark:"核对后"},
   }
 }
 

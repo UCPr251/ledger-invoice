@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, provide, ref, watch } from "vue"
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from "vue"
 import { createLedger, ledgerKey, type SaveFile } from "@/app/ledger.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
+import TripBoard from "@/views/TripBoard.vue"
 import MonthBoard from "@/views/MonthBoard.vue"
 import BillBoard from "@/views/BillBoard.vue"
 import InvoiceBoard from "@/views/InvoiceBoard.vue"
@@ -14,9 +15,9 @@ const props = defineProps<{ mobile: boolean, repo: LedgerRepository, bookName: s
 const emit = defineEmits<{books: []}>()
 const l = createLedger(props.repo, () => props.bookName, props.saveFile)
 provide(ledgerKey, l)
-const pages = [
-  { id: "month", label: "本月" }, { id: "bills", label: "账单" }, { id: "invoices", label: "发票" }, { id: "manage", label: "管理" },
-] as const
+const pages = computed(()=>([
+  { id: "month", label: "本月" }, { id: "bills", label: "账单" }, { id: "invoices", label: "发票" }, { id:"trips", label:"行程" }, { id: "manage", label: "管理" },
+] as const).filter(item=>(item.id!=="invoices" || l.features.invoices) && (item.id!=="trips" || l.features.trips)))
 const picker = ref<HTMLInputElement>()
 const scroll = ref<HTMLElement>()
 watch(() => l.page, () => { scroll.value?.scrollTo(0, 0) })
@@ -33,9 +34,9 @@ defineExpose({
         :disabled="l.importing || !!l.editor || !!l.batchFiles" @click="emit('books')">
         <span><Glyph name="book"/></span><b>{{ bookName }}</b><Glyph name="down"/>
       </button>
-      <nav aria-label="账票本">
-        <template v-for="item in pages" :key="item.id">
-          <button v-if="item.id === 'invoices'" class="add-mobile" :disabled="!l.ready || !!l.error || l.importing" @click="l.edit()">
+      <nav aria-label="账票本" :style="{gridTemplateColumns:'repeat('+(pages.length+1)+',1fr)'}">
+        <template v-for="(item,i) in pages" :key="item.id">
+          <button v-if="i === 2" class="add-mobile" :disabled="!l.ready || !!l.error || l.importing" @click="l.edit()">
             <span><Glyph name="plus"/></span>记一笔
           </button>
           <button :aria-current="l.page === item.id ? 'page' : undefined" @click="l.page !== item.id && l.navigate(item.id)">
@@ -44,8 +45,8 @@ defineExpose({
         </template>
       </nav>
       <div class="actions">
-        <input ref="picker" type="file" hidden multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" @change="l.recognize">
-        <button class="attach" title="可一次选择多份 PDF，核对后保存" :disabled="!l.ready || !!l.error || l.importing" @click="picker?.click()"><Glyph name="upload"/>{{ l.importing ? '读取中…' : '挂票记账' }}</button>
+        <input v-if="l.features.invoices" ref="picker" type="file" hidden multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" @change="l.recognize">
+        <button v-if="l.features.invoices" class="attach" title="可一次选择多份 PDF，核对后保存" :disabled="!l.ready || !!l.error || l.importing" @click="picker?.click()"><Glyph name="upload"/>{{ l.importing ? '读取中…' : '挂票记账' }}</button>
         <button class="primary add-desktop" :disabled="!l.ready || !!l.error || l.importing" @click="l.edit()"><Glyph name="plus"/>记一笔</button>
       </div>
     </header>
@@ -58,6 +59,7 @@ defineExpose({
           <MonthBoard v-if="l.page === 'month'"/>
           <BillBoard v-else-if="l.page === 'bills'"/>
           <InvoiceBoard v-else-if="l.page === 'invoices'"/>
+          <TripBoard v-else-if="l.page === 'trips'"/>
           <ManageBoard v-else/>
         </template>
       </div>

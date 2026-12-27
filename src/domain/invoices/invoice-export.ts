@@ -12,11 +12,10 @@ export function invoiceIdsForBills(
   for (const bill of bills) {
     if (from && bill.date < from) continue
     if (to && bill.date > to) continue
-    for (const id of bill.invoiceIds) {
-      if (!id || seen.has(id)) continue
-      seen.add(id)
-      ordered.push(id)
-    }
+    const id = bill.invoiceId
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    ordered.push(id)
   }
   return ordered
 }

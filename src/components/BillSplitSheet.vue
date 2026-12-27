@@ -28,7 +28,7 @@ function submit() {
   if (!valid.value) return
   emit("save",drafts.value.map(d => ({
     id: d.id, type: props.type, date: d.date, categoryId: d.category, categorySource: "manual",
-    amountFen: parseYuanToFen(d.amount), remark: d.remark.trim(), invoiceIds: [props.invoiceId],
+    amountFen: parseYuanToFen(d.amount), remark: d.remark.trim(), invoiceId: props.invoiceId,
   })))
 }
 </script>

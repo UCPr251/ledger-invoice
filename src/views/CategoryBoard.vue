@@ -114,7 +114,7 @@ async function persist(remove = false) {
       <button v-for="item in icons" :key="item.name" :aria-pressed="draft.icon === item.name" :title="item.title" :aria-label="item.title" @click="draft.icon = item.name"><IconMark :icon="item.name" :custom-icons="l.icons"/></button>
     </div>
     <small v-if="!icons.length">没有匹配的图标</small>
-    <label class="field">类别正则<input v-model="draft.matchPattern" placeholder="可选，例如 酒店|宾馆"></label>
+    <label class="field">类别正则<input :disabled="!l.features.invoices" v-model="draft.matchPattern" placeholder="可选，例如 酒店|宾馆"></label>
     <label class="field">同级排序<input v-model.number="draft.sort" type="number" step="1"></label>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
     <template #footer>

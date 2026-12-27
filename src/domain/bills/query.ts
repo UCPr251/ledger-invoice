@@ -61,8 +61,8 @@ export function searchBills(
     if (query.type && bill.type !== query.type) continue
     if (query.from && bill.date < query.from) continue
     if (query.to && bill.date > query.to) continue
-    if (query.hasInvoice === true && bill.invoiceIds.length === 0) continue
-    if (query.hasInvoice === false && bill.invoiceIds.length > 0) continue
+    if (query.hasInvoice === true && !bill.invoiceId) continue
+    if (query.hasInvoice === false && bill.invoiceId) continue
     if (accepted && !accepted.has(bill.categoryId)) continue
     if (needle && !textHits(bill, needle, categoryNames!, invoiceNumbers!)) continue
     matched.push(bill)
@@ -160,8 +160,5 @@ function textHits(
 ): boolean {
   if (bill.remark.toLowerCase().includes(needle)) return true
   if ((categoryNames.get(bill.categoryId) ?? "").toLowerCase().includes(needle)) return true
-  for (const id of bill.invoiceIds) {
-    if ((invoiceNumbers.get(id) ?? "").toLowerCase().includes(needle)) return true
-  }
-  return false
+  return !!bill.invoiceId && (invoiceNumbers.get(bill.invoiceId) ?? "").toLowerCase().includes(needle)
 }

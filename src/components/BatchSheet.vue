@@ -3,7 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue"
 import { message, money, useLedger } from "@/app/ledger.ts"
 import { readInvoice, type InvoicePrefill } from "@/services/invoice-flow.ts"
 import { InvoiceMatches } from "@/domain/invoices/duplicates.ts"
-import type { BillType, InvoiceMeta } from "@/domain/model.ts"
+import {pendingMatches,similarBills,type Candidate} from "@/domain/bills/workflow.ts"
+import type { Bill, BillType, InvoiceMeta } from "@/domain/model.ts"
 import type { InvoiceIndexRow } from "@/storage/normalize.ts"
 import type { BatchEntry } from "@/storage/repository.ts"
 import { addFen, parseYuanToFen } from "@/domain/money/money.ts"
@@ -19,6 +20,7 @@ interface Draft {
   invoice: InvoiceMeta
   info: InvoicePrefill
   group: Group
+  target?:Bill
   index: number
   duplicate: boolean
   checked: boolean
@@ -33,6 +35,27 @@ const props = defineProps<{ files: File[] }>()
 const l = useLedger()
 const rows = ref<Draft[]>([])
 const failures = ref<string[]>([])
+const tripId = ref(l.tripId)
+const advice = computed(()=>{
+  const earlier:(Candidate & {index:number})[]=[]
+  const result = new Map<number,{targets:Bill[],similar:string}>()
+  for (const row of rows.value) {
+    let amountFen=0
+    try {amountFen=parseYuanToFen(row.amount)} catch {continue}
+    const input={amountFen,type:row.type,date:row.date,categoryId:row.category,index:row.index,id:row.invoice.id}
+    const targets=l.matching ? pendingMatches(l.bills,input) : []
+    let similar=""
+    if (l.features.similar && !row.duplicate && !row.target) {
+      const prior=similarBills(l.bills,input).find(b=>!targets.includes(b))
+      const same=similarBills(earlier,input)[0]
+      if (prior) similar="账本中有相似记录 · "+prior.date+" "+money(prior.amountFen)+" "+prior.remark
+      else if (same) similar="与第 "+same.index+" 项相似，请核对"
+    }
+    result.set(row.index,{targets,similar})
+    if (row.checked) earlier.push(input)
+  }
+  return result
+})
 const progress = ref(0)
 const reading = computed(() => progress.value < props.files.length)
 const error = ref("")
@@ -40,13 +63,18 @@ const busy = ref(false)
 const preview = shallowRef<Draft>()
 const selected = computed(() => rows.value.filter(row => row.checked))
 const repeats = computed(() => rows.value.filter(row => row.duplicate).length)
+const linkCount = computed(()=>selected.value.filter(row=>row.target).length)
 const warned = computed(() => selected.value.filter(row => row.duplicate).length)
 const summary = computed(() => {
   const totals = {income:0, expense:0}
+  const linked=new Set<string>()
   for (const row of selected.value) {
+    if (row.target && linked.has(row.target.id)) return {problem:"同一账单只能补一张票",totals}
+    if (row.target) linked.add(row.target.id)
     try {
-      totals[row.type] = addFen(totals[row.type],parseYuanToFen(row.amount))
+      totals[row.type] = addFen(totals[row.type],row.target?.amountFen ?? parseYuanToFen(row.amount))
     } catch (e) { return {problem:"第 " + row.index + " 项 · " + message(e),totals} }
+    if (row.target) continue
     if (!row.date) return {problem:"请填写第 " + row.index + " 项的日期",totals}
     if (row.category && !l.categoryMap.has(row.category)) return {problem:"请重新选择第 " + row.index + " 项的类别",totals}
   }
@@ -87,16 +115,20 @@ async function save() {
   error.value = ""
   try {
     if (l.error) throw new Error(l.error)
+    if (tripId.value && !l.tripOptions[tripId.value]) throw new Error("行程已移除，请重新选择")
     const entries: BatchEntry[] = selected.value.map(row => ({
       source:row.source, invoice:row.invoice, previous:row.group.previous, reimbursed:row.group.reimbursed,
-      bill: {
+      original:row.target,
+      bill: row.target ?? {
+        ...(tripId.value?{tripId:tripId.value}:{}),
         id:crypto.randomUUID(), type:row.type, date:row.date, amountFen:parseYuanToFen(row.amount),
         categoryId:row.category, categorySource:row.category === row.info.categoryId ? row.info.categorySource : "manual",
-        remark:row.remark.trim(), invoiceIds:[row.invoice.id],
+        remark:row.remark.trim(), invoiceId:row.invoice.id,
       },
     }))
     await l.repo.saveInvoiceBatch(entries)
-    await l.saved("已保存 " + entries.length + " 笔到「" + l.bookName + "」",entries.map(item => item.bill.date).sort().reverse())
+    const linked = entries.filter(e=>e.original).length
+    await l.saved("新增 " + (entries.length-linked) + " 笔，补票 "+linked+" 笔 · 「" + l.bookName + "」",entries.map(item => item.bill.date).sort().reverse())
   } catch (e) { error.value = message(e) }
   finally { busy.value = false }
 }
@@ -111,6 +143,7 @@ async function save() {
       <button class="link" :disabled="busy || reading" @click="choose(true)">只选新票</button>
       <button class="link" :disabled="busy || reading" @click="choose(false)">清空选择</button>
     </div>
+    <div v-if="l.features.trips" class="field">新增账单统一归入<LedgerSelect v-model="tripId" label="批量所属行程" placeholder="不关联行程" :options="l.tripOptions"/></div>
     <div v-for="failure in failures" :key="failure" class="error">{{ failure }}</div>
     <article v-for="row in rows" :key="row.index" class="review-row" :class="{skip: !row.checked}" :inert="busy">
       <div class="review-head line">
@@ -121,11 +154,14 @@ async function save() {
         <span v-if="row.duplicate" class="tag">{{ row.group.previous ? '已入账' : '同第 '+row.group.first+' 份' }}</span>
         <button class="link" @click="preview = row"><Glyph name="file"/>预览</button>
       </div>
-      <div class="review-fields">
+      <div v-if="row.target" class="hint">补票 · {{row.target.date}} {{money(row.target.amountFen)}} {{row.target.remark}}，保留原账单信息
+        <button class="link" @click="row.target=undefined">改为新增</button>
+      </div>
+      <div class="review-fields" :class="{linked:row.target}">
         <label class="field">金额（元）<input v-model="row.amount" inputmode="decimal" placeholder="请填含税金额" aria-label="金额（元）"></label>
         <label class="field">账单日<DateField v-model="row.date" label="账单日"/></label>
         <div class="field">类别<LedgerSelect v-model="row.category" label="类别" placeholder="未分类"/></div>
-        <div class="switches" role="group" aria-label="报销状态">
+        <div class="switches" :inert="l.claimMap.has(row.group.previous?.id || '')" role="group" aria-label="报销状态">
           <button :aria-pressed="!row.group.reimbursed" @click="row.group.reimbursed=false">待报销</button>
           <button :aria-pressed="row.group.reimbursed" @click="row.group.reimbursed=true">已报销</button>
         </div>
@@ -135,6 +171,13 @@ async function save() {
         </div>
         <input v-model="row.remark" class="review-note" placeholder="备注" aria-label="备注">
       </div>
+      <div v-if="!row.target && advice.get(row.index)?.targets.length" class="hint match-list">
+        <b>可补到已有账单</b>
+        <button v-for="b in advice.get(row.index)?.targets" :key="b.id" class="link" @click="row.target=b; row.checked=true">
+          <span>{{b.date}} · {{money(b.amountFen)}} {{b.remark || l.categoryMap.get(b.categoryId)?.name}}</span>补到此笔
+        </button>
+      </div>
+      <small v-if="advice.get(row.index)?.similar" class="review-tip">{{advice.get(row.index)?.similar}}</small>
       <small v-if="row.info.multiple" class="review-tip">含多张发票，建议分别导入单张原件。手动勾选将按一笔保存。</small>
       <small v-else-if="!row.info.amountYuan || !row.info.date" class="review-tip">未识别完整，请对照原件填写日期和含税金额。</small>
       <small v-else-if="row.info.activity && row.info.issueDate && row.info.activity.date !== row.info.issueDate">
@@ -147,6 +190,7 @@ async function save() {
       <div class="review-total grow" aria-live="polite">
         <span v-if="summary.problem" class="review-tip">{{ summary.problem }}</span>
         <template v-else>
+          <span v-if="linkCount">含补票 {{linkCount}} 笔</span>
           <span>支出 <b>{{ money(summary.totals.expense) }}</b></span>
           <span v-if="summary.totals.income" class="income">收入 <b>{{ money(summary.totals.income) }}</b></span>
         </template>

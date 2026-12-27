@@ -13,13 +13,14 @@ const l = useLedger()
     </span>
     <span class="grow">
       <strong>{{ l.categoryMap.get(b.categoryId)?.name || '未分类' }}</strong>
-      <small>{{ [fullDate ? b.date : dated ? b.date.slice(5) : '', b.remark].filter(Boolean).join(' · ') || (b.type === 'expense' ? '支出' : '收入') }}</small>
+      <small>{{ [fullDate ? b.date : dated ? b.date.slice(5) : '', l.features.trips && b.tripId ? l.tripOptions[b.tripId] : '', b.attachments?.length ? b.attachments.length+' 个附件' : '', b.remark].filter(Boolean).join(' · ') || (b.type === 'expense' ? '支出' : '收入') }}</small>
     </span>
-    <template v-for="id in b.invoiceIds" :key="id">
-      <span class="tag" :class="{ paid: l.invoiceMap.get(id)?.reimbursed }">
-        <Glyph name="invoices"/>{{ l.invoiceMap.get(id)?.reimbursed ? '已报销' : '待报销' }}
+    <template v-if="l.features.invoices && b.invoiceId">
+      <span class="tag" :class="{ paid: l.invoiceMap.get(b.invoiceId)?.reimbursed }">
+        <Glyph name="invoices"/>{{ l.invoiceMap.get(b.invoiceId)?.reimbursed ? '已报销' : '待报销' }}
       </span>
     </template>
+    <span v-else-if="l.matching && b.needsInvoice" class="tag">待补票</span>
     <strong class="amount" :class="{ income: b.type === 'income' }">{{ b.type === 'income' ? '+' : '−' }}{{ money(b.amountFen) }}</strong>
     <Glyph name="right"/>
   </button>

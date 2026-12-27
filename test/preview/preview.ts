@@ -20,10 +20,10 @@ if (!params.has("empty")) {
     [23, "travel", "酒店 → 园区", 1240], [23, "travel", "园区 → 酒店", 1510],
   ] as const
   for (const [i, [day, categoryId, remark, amountFen]] of samples.entries()) {
-    const invoiceIds: string[] = []
+    let invoiceId = ""
     if ([1, 4, 9, 11, 12].includes(i)) {
       const id = "inv" + i
-      invoiceIds.push(id)
+      invoiceId = id
       const fileName = ["出行", "铁路客票", "住宿", "通信", "网约车行程单"][[1,4,9,11,12].indexOf(i)] + "电子发票.pdf"
       await repo.saveInvoice({ id, fileName, invoiceNumber: "2026010000" + i, contentHash: id, mime: "application/pdf", text: "" })
       const { PDFDocument } = await import("pdf-lib")
@@ -31,9 +31,9 @@ if (!params.has("empty")) {
       pdf.addPage().drawText("Sample " + id)
       await repo.saveInvoiceBytes(id, fileName, "application/pdf", await pdf.save())
     }
-    if (i === 13) invoiceIds.push("inv12")
+    if (i === 13) invoiceId = "inv12"
     await repo.saveBill({id: String(i), categoryId, categorySource: "manual", amountFen, remark,
-      date: currentMonthKey() + "-" + String(day).padStart(2, "0"), type: categoryId === "wage" ? "income" : "expense", invoiceIds })
+      date: currentMonthKey() + "-" + String(day).padStart(2, "0"), type: categoryId === "wage" ? "income" : "expense", invoiceId })
   }
   await repo.setReimbursed(["inv1","inv4"], true)
 }

@@ -17,7 +17,7 @@ function bookStorage(root: StoragePort, id: string, mutate: (action: () => Promi
   const prefix = "books/" + id + "/"
   function path(name: string) {
     assertRelativeStoragePath(name)
-    if (!/^(?:settings\.json|categories\.json|icons\.json|rules\.json|(?:bills|invoices|files)\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)$/.test(name)) {
+    if (!/^(?:settings\.json|trips\.json|categories\.json|icons\.json|rules\.json|(?:bills|invoices|files|attachments)\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)$/.test(name)) {
       throw new Error("无效的账本文件路径")
     }
     return prefix + name
@@ -75,7 +75,7 @@ export class BookLibrary {
     const raw = await this.root.read(INDEX)
     if (raw == null || raw === "") return []
     const doc = typeof raw === "string" ? JSON.parse(raw) : raw
-    if (doc?.version !== 2 || !Array.isArray(doc.books) || !doc.books.length) throw new Error("账本目录格式错误")
+    if (doc?.version !== 3 || !Array.isArray(doc.books) || !doc.books.length) throw new Error("账本目录格式错误")
     const books: Book[] = []
     for (const entry of doc.books) {
       if (typeof entry?.id !== "string" || !validId(entry.id) || books.some(b => b.id === entry.id)
@@ -134,7 +134,7 @@ export class BookLibrary {
   }
 
   private publish(books: Book[]) {
-    return this.root.write(INDEX, {version: 2, books})
+    return this.root.write(INDEX, {version: 3, books})
   }
 
   private lock<T>(action: () => Promise<T>) {

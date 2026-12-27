@@ -3,6 +3,10 @@ import { computed, ref, watch } from "vue"
 import { message, money, useLedger } from "@/app/ledger.ts"
 import { invoiceGroups, sumGroups } from "@/domain/invoices/register.ts"
 import { mergeInvoicesToPdf, zipRawFiles, type PackedInvoice } from "@/domain/invoices/export-pack.ts"
+import ClaimBoard from "./ClaimBoard.vue"
+import LedgerSelect from "@/components/LedgerSelect.vue"
+import BillRows from "@/components/BillRows.vue"
+import { stages } from "@/domain/bills/workflow.ts"
 import RangeFilter from "@/components/RangeFilter.vue"
 import Sheet from "@/components/Sheet.vue"
 import Glyph from "@/components/Glyph.vue"
@@ -16,14 +20,20 @@ const text = ref(""), error = ref("")
 const selected = ref<string[]>([])
 const pendingChange = ref<{ids: string[], paid: boolean}>()
 const exporting = ref(false), busy = ref(false)
-const rows = computed(() => invoiceGroups(l.bills, l.invoices, l.period, l.status, text.value))
+const tab = ref<"list"|"claims"|"missing">("list")
+const claimIds = ref<string[]>([])
+const scoped = computed(()=>l.tripId ? l.bills.filter(b=>b.tripId===l.tripId) : l.bills)
+const missing = computed(()=>scoped.value.filter(b=>b.needsInvoice && !b.invoiceId && b.date>=l.period.from && (!l.period.to || b.date<=l.period.to)))
+const rows = computed(() => invoiceGroups(scoped.value, l.invoices, l.period, l.status, text.value))
 const ids = computed(() => rows.value.map(g => g.invoice.id))
 const chosen = computed(() => {
   const set = new Set(selected.value)
   return rows.value.filter(g => set.has(g.invoice.id))
 })
+const free = computed(()=>chosen.value.filter(g=>!l.claimMap.has(g.invoice.id)).map(g=>g.invoice))
+const eligible = computed(()=>free.value.filter(i=>!i.reimbursed).map(i=>i.id))
 const all = computed(() => chosen.value.length === rows.value.length && rows.value.length > 0)
-watch([() => l.period.from, () => l.period.to, () => l.status, text], () => {
+watch([() => l.period.from, () => l.period.to, () => l.status, () => l.tripId, text], () => {
   selected.value = ids.value.slice()
 }, { immediate: true })
 watch(ids, next => {
@@ -58,7 +68,7 @@ async function pack(kind: "pdf" | "zip") {
       if (!bytes?.length) throw new Error("缺少原件，请检查同步或取消勾选 " + invoice.fileName)
       items.push({meta: invoice, bytes})
     }
-    const name = ["invoices",l.period.from || "start",l.period.to || "end"].join("-")
+    const name = [l.tripId ? l.tripOptions[l.tripId].replace(/[\\/:*?"<>|]/g,"_") : "invoices",l.period.from || "start",l.period.to || "end"].join("-")
     if (kind === "zip") await l.download(zipRawFiles(items), name+".zip", "application/zip")
     else {
       const {pdf,skipped} = await mergeInvoicesToPdf(items)
@@ -72,24 +82,38 @@ async function pack(kind: "pdf" | "zip") {
 }
 </script>
 <template>
-  <div class="line"><h1>发票报销</h1><button class="bare" @click="l.navigate('invoices'); text = ''"><Glyph name="refresh"/>重置筛选</button></div>
+  <div class="line"><h1>发票报销</h1><button v-if="tab!=='claims'" class="bare" @click="l.navigate('invoices'); text = ''"><Glyph name="refresh"/>重置筛选</button></div>
+  <div v-if="l.claiming || l.matching" class="switches work-tabs">
+    <button :aria-pressed="tab==='list'" @click="tab='list'">发票</button>
+    <button v-if="l.claiming" :aria-pressed="tab==='claims'" @click="tab='claims'">报销单</button>
+    <button v-if="l.matching" :aria-pressed="tab==='missing'" @click="tab='missing'">待补票 {{ missing.length }}</button>
+  </div>
+  <ClaimBoard v-if="tab==='claims' && l.claiming" :initial="claimIds" @clear="claimIds=[]"/>
+  <template v-else>
   <section class="card stack">
+    <div v-if="l.features.trips" class="trip-select"><LedgerSelect v-model="l.tripId" label="筛选行程" placeholder="全部行程" :options="l.tripOptions"/></div>
     <RangeFilter/>
-    <div class="range">
+    <div v-if="tab!=='missing'" class="range">
       <div class="switches">
         <button v-for="(name,key) in states" :key="key" :aria-pressed="l.status === key" @click="l.status = key">{{ name }}</button>
       </div>
       <label class="search"><Glyph name="search"/><input v-model="text" type="search" aria-label="搜索发票" placeholder="文件名、发票号码或账单备注"></label>
     </div>
-    <small>按账单日期筛选，同一张票只列一次。金额为所选时段内的关联账单合计。</small>
+    <small v-if="tab==='missing'">点击账单补票，或使用「挂票记账」识别后选择待补票记录。</small>
+    <small v-else>按账单日期筛选，同一张票只列一次。金额为筛选内的账单合计。{{l.claiming ? "已关联报销单的票由报销单统一更新状态。" : ""}}</small>
   </section>
-  <section v-if="rows.length" class="card invoice-list">
+  <section v-if="tab==='missing' && l.matching" class="card records">
+    <BillRows :bills="missing" full-date/>
+    <div v-if="!missing.length" class="empty">没有待补票账单</div>
+  </section>
+  <section v-else-if="rows.length" class="card invoice-list">
     <div class="batch">
       <label><input type="checkbox" :checked="all" :indeterminate="!!chosen.length && !all" @change="selected = all ? [] : ids.slice()">全选</label>
       <span class="grow" aria-live="polite">已选 {{ chosen.length }}/{{ rows.length }} 张 · {{ money(sumGroups(chosen)) }}</span>
       <div class="actions">
-        <button :disabled="!chosen.some(r => r.invoice.reimbursed)" @click="change(selected,false)">标为待报销</button>
-        <button :disabled="!chosen.some(r => !r.invoice.reimbursed)" @click="change(selected,true)">标为已报销</button>
+        <button :disabled="!free.some(r => r.reimbursed)" @click="change(free.map(i=>i.id),false)">标为待报销</button>
+        <button :disabled="!free.some(r => !r.reimbursed)" @click="change(free.map(i=>i.id),true)">标为已报销</button>
+        <button v-if="l.claiming" :disabled="!eligible.length" @click="claimIds = eligible; tab='claims'">建报销单 · {{ eligible.length }}</button>
         <button class="primary" :disabled="!chosen.length" @click="error = ''; exporting = true"><Glyph name="export"/>导出</button>
       </div>
     </div>
@@ -101,7 +125,10 @@ async function pack(kind: "pdf" | "zip") {
         </div>
         <div class="line">
           <small>{{ invoice.invoiceNumber || (invoice.mime === 'application/pdf' ? 'PDF' : '图片') }} · {{ bills.length }} 笔</small>
-          <button class="tag" :class="{ paid: invoice.reimbursed }" :aria-label="'切换报销状态 '+invoice.fileName" @click="change([invoice.id], !invoice.reimbursed)">
+          <button v-if="l.claimMap.has(invoice.id)" class="tag" :class="{paid:invoice.reimbursed}" :disabled="!l.claiming" @click="tab='claims'">
+            {{ l.claiming ? stages[l.claimMap.get(invoice.id)!.state] : invoice.reimbursed?'已报销':'待报销' }}
+          </button>
+          <button v-else class="tag" :class="{ paid: invoice.reimbursed }" :aria-label="'切换报销状态 '+invoice.fileName" @click="change([invoice.id], !invoice.reimbursed)">
             {{ invoice.reimbursed ? '已报销' : '待报销' }}<Glyph name="edit"/>
           </button>
         </div>
@@ -113,6 +140,7 @@ async function pack(kind: "pdf" | "zip") {
     </article>
   </section>
   <div v-else class="card empty"><Glyph name="invoices"/>{{ l.invoices.length ? '没有符合条件的发票' : '用「挂票记账」导入第一张发票' }}</div>
+  </template>
   <InvoicePreview v-if="preview" :file="preview" @close="preview = undefined"/>
   <Sheet v-if="pendingChange" title="修改报销状态" :busy="busy" @close="pendingChange = undefined">
     <p>将 {{ pendingChange.ids.length }} 张发票标为「{{ pendingChange.paid ? '已报销' : '待报销' }}」？同一发票关联的所有账单都会同步显示，包括其他月份的账单。</p>

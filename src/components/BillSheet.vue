@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef } from "vue"
 import { formatFen, parseYuanToFen } from "@/domain/money/money.ts"
-import type { Bill, BillType } from "@/domain/model.ts"
+import {describeFile,pendingMatches,similarBills} from "@/domain/bills/workflow.ts"
+import type { Attachment, Bill, BillType } from "@/domain/model.ts"
 import { sameBill } from "@/storage/repository.ts"
 import { localToday } from "@/domain/bills/dates.ts"
 import LedgerSelect from "./LedgerSelect.vue"
@@ -38,7 +39,35 @@ function pickDate(issue: boolean) {
 }
 const category = ref(bill?.categoryId || seed?.prefill.categoryId || "")
 const remark = ref(bill?.remark || seed?.prefill.remark || "")
-const invoiceId = ref(bill?.invoiceIds[0] || seed?.invoice.id || "")
+const invoiceId = ref(bill?.invoiceId || seed?.invoice.id || "")
+const tripId = ref(bill ? bill.tripId || "" : l.tripId)
+const missing = ref(!!bill?.needsInvoice)
+const attachments = ref<Attachment[]>([...(bill?.attachments ?? [])])
+const sources = new Map<string,File>()
+const otherInput = ref<HTMLInputElement>()
+const otherPreview = ref<Attachment>()
+const target = shallowRef<Bill>()
+const claim = computed(()=>l.claimMap.get(invoiceId.value))
+const candidate = computed(()=>{
+  if (bill || !amount.value) return
+  try {return {amountFen:parseYuanToFen(amount.value),date:date.value,categoryId:category.value,type:type.value}}
+  catch {return}
+})
+const options = computed(()=>l.matching && candidate.value && invoiceId.value ?
+  pendingMatches(l.bills,candidate.value) : [])
+const similar = computed(()=>l.features.similar && candidate.value && !target.value ?
+  similarBills(l.bills,candidate.value).filter(b=>!options.value.includes(b) && !duplicates.value.some(d=>d.id===b.id)) : [])
+function addFiles(event:Event) {
+  const input=event.target as HTMLInputElement
+  error.value=""
+  for (const file of Array.from(input.files ?? [])) {
+    if (!file.size) {error.value="已跳过空文件 "+file.name; continue}
+    const meta=describeFile(file)
+    attachments.value.push(meta)
+    sources.set(meta.id,file)
+  }
+  input.value=""
+}
 const fileInput = ref<HTMLInputElement>()
 const error = ref(""), busy = ref(false), deleting = ref(false), splitting = ref(false)
 const preview = ref(false)
@@ -53,6 +82,7 @@ const quick = computed(() => {
   return [...ids].map(key => l.categoryMap.get(key)).filter(c => !!c).slice(0,5)
 })
 function detach() {
+  target.value = undefined
   if (attached.value) dropPendingInvoice(l.repo, attached.value.invoice.id)
   attached.value = undefined
   draftStatus.value = undefined
@@ -94,20 +124,31 @@ async function save(rows?: Bill[]) {
     if (l.error) throw new Error("账本读取未完成，请稍后重试")
     if (!date.value) throw new Error("请选择日期")
     const source = bill || initial.value
-    const next: Bill = {
+    const original = target.value ?? bill
+    if (tripId.value && !l.tripOptions[tripId.value]) throw new Error("行程已移除，请重新选择")
+    const allFiles = [...(target.value?.attachments ?? []),...attachments.value]
+    const next: Bill = target.value ? {...target.value,invoiceId:invoiceId.value} : {
       id, type: type.value, amountFen: parseYuanToFen(amount.value), date: date.value,
-      categoryId: category.value, invoiceIds: invoiceId.value ? [invoiceId.value] : [],
+      categoryId: category.value, invoiceId: invoiceId.value,
       categorySource: !touched.has("category") && category.value && category.value === source?.categoryId ? source.categorySource : "manual",
       remark: remark.value.trim(),
+      ...(tripId.value ? {tripId:tripId.value} : {}),
+      ...(missing.value && !invoiceId.value && type.value==="expense" ? {needsInvoice:true} : {}),
     }
-    if (category.value && !l.categoryMap.has(category.value)) throw new Error("类别已被移除，请重新选择")
-    const unchanged = bill && sameBill(bill, next)
-    if (bill && (unchanged || attached.value)) await l.repo.assertBillCurrent(bill)
-    if (attached.value) await storePendingInvoice(l.repo, attached.value.invoice)
-    if (rows) await l.repo.saveSplit(rows)
-    else if (!unchanged) await l.repo.saveBill(next, bill ?? null)
+    if (target.value) delete next.needsInvoice
+    if (allFiles.length) next.attachments=allFiles
+    if (next.categoryId && !l.categoryMap.has(next.categoryId)) throw new Error("类别已被移除，请重新选择")
+    const unchanged = original && sameBill(original, next)
+    if (original) await l.repo.assertBillCurrent(original)
+    await l.repo.withAttachments(allFiles,sources,async ()=>{
+      if (attached.value) await storePendingInvoice(l.repo, attached.value.invoice)
+      if (rows) await l.repo.saveSplit(rows.map((row,i)=>({...row,
+        ...(tripId.value ? {tripId:tripId.value} : {}), ...(i===0 && allFiles.length ? {attachments:allFiles} : {}),
+      })))
+      else if (!unchanged) await l.repo.saveBill(next, original ?? null)
+    })
     const dates = rows ? rows.map(row => row.date) : [next.date, ...(bill ? [bill.date] : [])]
-    let feedback = rows ? "已保存 " + rows.length + " 笔账单" : "账单已保存"
+    let feedback = rows ? "已保存 " + rows.length + " 笔账单" : target.value ? "已补票，未新增账单" : "账单已保存"
     try {
       if (invoiceId.value && draftStatus.value !== undefined) {
         await l.repo.setReimbursed([invoiceId.value], draftStatus.value)
@@ -116,10 +157,15 @@ async function save(rows?: Bill[]) {
       if (unchanged) throw e
       feedback += "，报销状态未更新，请在发票页重试"
     }
-    for (const old of bill?.invoiceIds ?? []) {
-      if (next.invoiceIds.includes(old)) continue
-      try { await l.repo.releaseInvoice(old) }
+    if (bill?.invoiceId && bill.invoiceId !== next.invoiceId) {
+      try { await l.repo.releaseInvoice(bill.invoiceId) }
       catch { feedback += "，旧发票未清理" }
+    }
+    for (const a of bill?.attachments ?? []) {
+      if (!allFiles.some(item=>item.id===a.id)) {
+        try { await l.repo.removeAttachment(a.id) }
+        catch { feedback += "，旧附件未清理" }
+      }
     }
     await l.saved(feedback, dates)
   } catch (e) { error.value = message(e) }
@@ -137,15 +183,23 @@ async function remove() {
 }
 </script>
 <template>
-  <InvoicePreview v-if="preview && file" :file="file" @close="preview = false"/>
+  <InvoicePreview v-if="otherPreview" attachment :file="otherPreview" :source="sources.get(otherPreview.id)" @close="otherPreview=undefined"/>
+  <InvoicePreview v-else-if="preview && file" :file="file" @close="preview = false"/>
   <BillSplitSheet v-else-if="splitting && invoiceId" :type="type" :amount="amount" :date="date" :category="category"
     :invoice-id="invoiceId" :lines="attached?.splitLines || []" :use-issue="issueSelected && date === initial?.issueDate" :busy="busy" :error="error"
     @back="splitting = false; error = ''" @save="save"/>
   <Sheet v-else :title="deleting ? '删除账单' : bill ? '编辑账单' : seed ? '挂票记账' : '记一笔'" prevent-escape :busy="busy" @close="l.close">
     <template v-if="deleting">
-      <p>确定删除 {{ date }} 的 {{ money(bill!.amountFen) }} 账单？若没有其他账单引用，发票原件也会删除。</p>
+      <p>确定删除 {{ date }} 的 {{ money(bill!.amountFen) }} 账单及其附件？{{ l.features.invoices && invoiceId ? "若没有其他账单引用，发票原件也会删除。" : "" }}</p>
     </template>
     <template v-else>
+      <div v-if="target" class="hint">
+        <b>补到已有账单 · {{ money(target.amountFen) }}</b>
+        <p>{{ target.date }} · {{l.categoryMap.get(target.categoryId)?.name || '未分类'}} {{target.remark}}</p>
+        <small>保留原账单、所属行程和 {{target.attachments?.length || 0}} 个附件。</small>
+        <button class="link" @click="target=undefined">改为新增</button>
+      </div>
+      <template v-else>
       <div class="switches full">
         <button :aria-pressed="type==='expense'" @click="type='expense'">支出</button>
         <button :aria-pressed="type==='income'" @click="type='income'">收入</button>
@@ -177,25 +231,50 @@ async function remove() {
         </button>
       </div>
       <label class="field">备注<input v-model="remark" @input="touched.add('remark')" placeholder="例如，车站 → 酒店" autocomplete="off"></label>
+      <div v-if="l.features.trips" class="field">所属行程<LedgerSelect v-model="tripId" label="所属行程" placeholder="不关联行程" :options="l.tripOptions"/></div>
+      <div v-if="options.length" class="hint match-list">
+        <b>可能是以下待补票账单</b>
+        <button v-for="b in options" :key="b.id" class="link" @click="target=b">
+          <span>{{ b.date }} · {{ money(b.amountFen) }} · {{ b.remark || l.categoryMap.get(b.categoryId)?.name || '未分类' }}</span>补到此笔
+        </button>
+      </div>
+      <div v-if="similar.length" class="warn">存在 {{similar.length}} 笔相似账单，仍可保存。
+        <p v-for="b in similar.slice(0,3)" :key="b.id">{{b.date}} · {{money(b.amountFen)}} {{b.remark || l.categoryMap.get(b.categoryId)?.name}}</p>
+      </div>
+      </template>
+      <template v-if="l.features.invoices">
       <input ref="fileInput" type="file" hidden accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" @change="attach">
       <div v-if="invoiceId" class="attachment">
         <div class="line"><button class="file-link grow" :disabled="busy || !file" @click="preview = true"><Glyph name="file"/><span>{{ file?.fileName || '发票文件缺失' }}</span></button>
         </div>
         <div class="line claim-state">
           <button v-if="file" class="link" :disabled="busy" @click="preview = true">预览</button>
-          <button class="link" aria-label="更换发票" :disabled="busy" @click="fileInput?.click()">更换<span>发票</span></button>
-          <button class="link danger" aria-label="移除发票" :disabled="busy" @click="detach">移除<span>发票</span></button>
-          <div v-if="file" class="switches" role="group" aria-label="报销状态">
+          <button class="link" aria-label="更换发票" :disabled="busy || !!claim && !!bill" @click="fileInput?.click()">更换<span>发票</span></button>
+          <button class="link danger" aria-label="移除发票" :disabled="busy || !!claim && !!bill" @click="detach">移除<span>发票</span></button>
+          <span v-if="claim" class="tag" :title="l.claiming ? claim.name : ''">{{ reimbursed?'已报销':'待报销' }}{{l.claiming?' · 报销单':''}}</span>
+          <div v-else-if="file" class="switches" role="group" aria-label="报销状态">
             <button :aria-pressed="!reimbursed" :disabled="busy" @click="draftStatus = false">待报销</button>
             <button :aria-pressed="reimbursed" :disabled="busy" @click="draftStatus = true">已报销</button>
           </div>
         </div>
-        <button v-if="!bill" class="link" :disabled="busy" @click="splitting = true; error = ''">按明细拆开</button>
+        <small v-if="claim && l.claiming">请在关联报销单中调整状态或解除关联。</small>
+        <button v-if="!bill && !target" class="link" :disabled="busy" @click="splitting = true; error = ''">按明细拆开</button><small v-if="!bill && !target && attachments.length">普通附件将保存在首笔明细。</small>
       </div>
       <button v-else class="drop" :disabled="busy" @click="fileInput?.click()"><Glyph name="link"/>添加发票 <small>PDF、PNG、JPG</small></button>
+      <label v-if="l.matching && !invoiceId && type==='expense'" class="check-line"><input type="checkbox" v-model="missing">标记为待补票</label>
       <small v-if="!bill && !invoiceId">添加 PDF 可自动补全信息，保留手动填写的内容。</small>
       <div v-if="duplicates.length" class="warn">这张发票已入账，仍可保存。查看已有账单
         <button v-for="b in duplicates" :key="b.id" class="link" @click="l.edit(b)">{{ b.date }} · {{ money(b.amountFen) }}</button>
+      </div>
+      </template>
+      <div class="bill-files">
+        <input ref="otherInput" type="file" hidden multiple @change="addFiles">
+        <button class="link" :disabled="busy" @click="otherInput?.click()"><Glyph name="link"/>添加附件 <small>可多选</small></button>
+        <div v-for="(a,i) in attachments" :key="a.id" class="line">
+          <button class="file-link grow" @click="otherPreview=a"><Glyph name="file"/><span>{{a.fileName}}</span></button>
+          <small>{{Math.ceil(a.size/1024)}} KB</small>
+          <button class="bare danger square" :aria-label="'移除附件 '+a.fileName" :disabled="busy" @click="attachments.splice(i,1); sources.delete(a.id)"><Glyph name="close"/></button>
+        </div>
       </div>
     </template>
     <template #footer>
@@ -208,7 +287,7 @@ async function remove() {
       <template v-else>
         <button v-if="bill" class="danger bare" :disabled="busy" @click="deleting = true"><Glyph name="trash"/>删除</button>
         <button :disabled="busy" @click="l.close">取消</button>
-        <button class="primary" :disabled="busy" @click="save()">{{ busy ? '处理中…' : '保存' }}</button>
+        <button class="primary" :disabled="busy" @click="save()">{{ busy ? '处理中…' : target ? '确认补票' : '保存' }}</button>
       </template>
     </template>
   </Sheet>

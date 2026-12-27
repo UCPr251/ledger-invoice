@@ -37,8 +37,8 @@ describe("searchBills", () => {
   it("matches remark, category name and invoice number, ignoring case", () => {
     const bills = [
       bill("coffee", "expense", "2026-11-01", 100, "breakfast", { remark: "星巴克" }),
-      bill("ride", "expense", "2026-11-02", 200, "travel", { invoiceIds: ["inv-1"] }),
-      bill("other", "expense", "2026-11-03", 300, "lunch", { invoiceIds: ["inv-2"] }),
+      bill("ride", "expense", "2026-11-02", 200, "travel", { invoiceId: "inv-1" }),
+      bill("other", "expense", "2026-11-03", 300, "lunch", { invoiceId: "inv-2" }),
     ]
 
     assert.deepEqual(ids(searchBills(bills, categories, invoices, { text: "星巴克" })), ["coffee"])
@@ -50,7 +50,7 @@ describe("searchBills", () => {
   it("treats from and to as a closed date interval and filters type and invoice presence", () => {
     const bills = [
       bill("before", "expense", "2026-11-01", 100, "meal"),
-      bill("start", "expense", "2026-11-02", 100, "meal", { invoiceIds: ["inv-1"] }),
+      bill("start", "expense", "2026-11-02", 100, "meal", { invoiceId: "inv-1" }),
       bill("end", "income", "2026-11-03", 100, "wage"),
       bill("after", "expense", "2026-11-04", 100, "meal"),
     ]
@@ -121,7 +121,7 @@ function bill(
   date: string,
   amountFen: number,
   categoryId: string,
-  extra: Partial<Pick<Bill, "remark" | "invoiceIds">> = {},
+  extra: Partial<Pick<Bill, "remark" | "invoiceId">> = {},
 ): Bill {
   return {
     id,
@@ -130,7 +130,7 @@ function bill(
     amountFen,
     categoryId,
     remark: extra.remark ?? "",
-    invoiceIds: extra.invoiceIds ?? [],
+    invoiceId: extra.invoiceId ?? "",
     categorySource: "manual",
   }
 }

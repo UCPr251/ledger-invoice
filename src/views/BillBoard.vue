@@ -13,14 +13,18 @@ import Glyph from "@/components/Glyph.vue"
 
 const l = useLedger()
 const text = ref(""), category = ref(""), type = ref<BillType | "">(""), attachment = ref("")
+const exact = ref(false)
 const filtered = computed(() => {
-  let rows = searchBills(l.bills, l.categories, l.invoices, {
+  const state = l.features.invoices ? attachment.value : ""
+  let rows = searchBills(l.bills, l.categories, l.features.invoices ? l.invoices : [], {
     ...l.period, text: text.value, categoryId: exact.value ? "" : category.value, type: type.value || undefined,
-    hasInvoice: attachment.value ? attachment.value !== "none" : undefined,
+    hasInvoice: state ? !["none","missing"].includes(state) : undefined,
   })
   if (exact.value) rows = rows.filter(b => b.categoryId === category.value)
-  if (!["paid","pending"].includes(attachment.value)) return rows
-  return rows.filter(b => b.invoiceIds.some(id => l.invoiceMap.get(id)?.reimbursed === (attachment.value === "paid")))
+  if (l.tripId) rows = rows.filter(b=>b.tripId===l.tripId)
+  if (state==="missing") return rows.filter(b=>b.needsInvoice)
+  if (!["paid","pending"].includes(state)) return rows
+  return rows.filter(b => l.invoiceMap.get(b.invoiceId)?.reimbursed === (attachment.value === "paid"))
 })
 const summary = computed(() => summarize(filtered.value, l.categories, [], {}))
 const limit = ref(80)
@@ -40,7 +44,6 @@ const groups = computed(() => {
   }
   return Array.from(byDay)
 })
-const exact = ref(false)
 function slice(id:string,kind:BillType) {
   category.value = id
   exact.value = true
@@ -50,6 +53,7 @@ function reset() {
   exact.value = false
   text.value = category.value = attachment.value = ""
   type.value = ""
+  l.tripId = ""
   l.period = {from:"", to:""}
 }
 </script>
@@ -58,11 +62,12 @@ function reset() {
   <section class="card stack">
     <RangeFilter/>
     <div class="filters">
-      <label class="search"><Glyph name="search"/><input v-model="text" type="search" aria-label="搜索账单" placeholder="备注、类别、发票号码或文件名"></label>
+      <label class="search"><Glyph name="search"/><input v-model="text" type="search" aria-label="搜索账单" :placeholder="l.features.invoices ? '备注、类别、发票号码或文件名' : '备注、类别'"></label>
       <LedgerSelect v-model="type" label="收支类型" placeholder="全部收支" :options="{expense:'支出',income:'收入'}"/>
       <LedgerSelect v-model="category" :placeholder="exact && !category ? '未分类' : '全部类别'" @update:model-value="exact = false" label="筛选类别"/>
-      <LedgerSelect v-model="attachment" label="发票状态" placeholder="全部票据" :options="{yes:'有发票',none:'无发票',pending:'待报销',paid:'已报销'}"/>
+      <LedgerSelect v-if="l.features.invoices" v-model="attachment" label="发票状态" placeholder="全部票据" :options="{yes:'有发票',none:'无发票',pending:'待报销',paid:'已报销',...(l.matching ? {missing:'待补票'} : {})}"/>
     </div>
+    <div v-if="l.features.trips" class="trip-select"><LedgerSelect v-model="l.tripId" label="筛选行程" placeholder="全部行程" :options="l.tripOptions"/></div>
     <div v-if="exact"><button class="tag paid" @click="category = ''; exact = false">仅此类别 · {{ l.categoryMap.get(category)?.name || '未分类' }} ×</button></div>
     <div class="summary" aria-live="polite"><span>{{ filtered.length }} 笔</span>
       <span>支出 <b>{{ money(summary.expenseFen) }}</b></span><span>收入 <b class="income">{{ money(summary.incomeFen) }}</b></span>

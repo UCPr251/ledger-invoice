@@ -59,7 +59,7 @@ async function save(clear = false) {
     <button class="bare" @click="openBudget"><Glyph name="edit"/>{{ l.budget == null ? '设置预算' : '修改预算' }}</button>
   </div>
   <div class="overview">
-    <section class="hero">
+    <section class="hero" :class="{wide:!l.features.invoices}">
       <TripArt/>
       <div class="totals">
         <div><span>月支出</span><strong>{{ money(summary.expenseFen) }}</strong></div>
@@ -76,7 +76,7 @@ async function save(clear = false) {
         <small v-if="l.budget">已使用 {{ percent }}%</small>
       </button>
     </section>
-    <section class="card claims">
+    <section v-if="l.features.invoices" class="card claims">
       <header class="line"><h2>发票报销</h2><button class="link" @click="l.navigate('invoices', true)">全部发票<Glyph name="right"/></button></header>
       <div class="claim-counts">
         <button v-for="(group, idx) in [pending,paid]" :key="idx" @click="l.navigate('invoices',true,idx ? 'paid' : 'pending')">

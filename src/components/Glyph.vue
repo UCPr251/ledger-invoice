@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const paths = {
   book: "M4 6a3 3 0 0 1 3-3h11v5H6a2 2 0 0 1-2-2Zm0 0v12a3 3 0 0 0 3 3h13V8h-2m2 5h-5v4h5",
+  trips: "M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2M4 6h16a2 2 0 012 2v10a2 2 0 01-2 2H4a2 2 0 01-2-2V8a2 2 0 012-2zm3 0v14M17 6v14",
   month: "M4 13h6V4H4zm0 7h6v-3H4zm10 0h6v-9h-6zm0-13h6V4h-6z",
   bills: "M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21zM9 8h6m-6 5h4",
   invoices: "M4 5h16a1 1 0 0 1 1 1v4a2 2 0 0 0 0 4v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a2 2 0 0 0 0-4V6a1 1 0 0 1 1-1zm11 0v2m0 4v2m0 4v2m-8-9h4m-4 4h2",

@@ -57,6 +57,8 @@ export function zipRawFiles(items: readonly PackedInvoice[]): Uint8Array {
   return zipSync(files)
 }
 
+export const isAsset = (path:string) => path.startsWith("files/") || path.startsWith("attachments/")
+
 export interface BackupEntry {
   path: string
   kind: "json" | "bytes"
@@ -78,7 +80,7 @@ export function zipLibrary(entries: readonly BackupEntry[]): Uint8Array {
       : JSON.stringify(entry.payload)
     files[entry.path] = new TextEncoder().encode(text)
   }
-  files["manifest.json"] = new TextEncoder().encode(JSON.stringify({ version: 1, paths: manifest }))
+  files["manifest.json"] = new TextEncoder().encode(JSON.stringify({ version: 2, paths: manifest }))
   return zipSync(files)
 }
 
@@ -87,7 +89,7 @@ export function unzipLibrary(zipBytes: Uint8Array): BackupEntry[] {
   const manifestText = decoded["manifest.json"]
   if (!manifestText) throw new Error("备份缺少 manifest.json")
   const manifest = JSON.parse(strFromU8(manifestText)) as { version?: number, paths?: string[] }
-  if (manifest.version !== 1 || !Array.isArray(manifest.paths) || !manifest.paths.length) throw new Error("无效的账票本备份清单")
+  if (manifest.version !== 2 || !Array.isArray(manifest.paths) || !manifest.paths.length) throw new Error("无效的账票本备份清单")
   const paths = manifest.paths
   const entries: BackupEntry[] = []
   for (const path of paths) {
@@ -95,8 +97,8 @@ export function unzipLibrary(zipBytes: Uint8Array): BackupEntry[] {
     if (typeof path !== "string" || !(payload instanceof Uint8Array) || !payload.length) throw new Error("备份条目缺失或为空")
     entries.push({
       path,
-      kind: path.startsWith("files/") ? "bytes" : "json",
-      payload: path.startsWith("files/")
+      kind: isAsset(path) ? "bytes" : "json",
+      payload: isAsset(path)
         ? payload
         : JSON.parse(strFromU8(payload)),
     })

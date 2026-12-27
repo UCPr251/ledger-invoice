@@ -18,7 +18,10 @@ export interface Bill {
   amountFen: number
   categoryId: string
   remark: string
-  invoiceIds: string[]
+  invoiceId: string
+  tripId?: string
+  needsInvoice?: boolean
+  attachments?: Attachment[]
   categorySource: CategorySource
 }
 
@@ -46,7 +49,45 @@ export interface CustomIcon {
 
 export type InvoiceDatePreference = "actual" | "issue"
 
+export interface Attachment {
+  id: string
+  fileName: string
+  mime: string
+  size: number
+}
+
+export interface Trip {
+  id: string
+  name: string
+  from: string
+  to: string
+  note: string
+}
+
+export interface Claim {
+  id: string
+  name: string
+  state: "draft" | "submitted" | "returned" | "paid"
+  invoiceIds: string[]
+  requestedFen: number
+  paidFen: number
+  submittedOn: string
+  paidOn: string
+  note: string
+}
+
+export interface Features {
+  invoices: boolean
+  trips: boolean
+  claims: boolean
+  matching: boolean
+  similar: boolean
+}
+
+export const defaults: Features = {invoices:true,trips:false,claims:false,matching:false,similar:true}
+
 export interface Settings {
+  features?: Features
   budgetFen: number | null
   invoiceDate: InvoiceDatePreference
 }

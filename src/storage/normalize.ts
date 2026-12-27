@@ -1,7 +1,9 @@
 // 读入时补默认值；账单 type 非法或金额不是非负整数分时丢掉该条并记下原因，不让整份文件失败
 
+import { defaults } from "../domain/model.ts"
 import type {
   Bill,
+  Attachment,
   Category,
   CategorySource,
   CustomIcon,
@@ -22,6 +24,13 @@ export function normalizeSettings(raw: unknown, file: string): { value: Settings
   if (raw == null) return { value, issues: [] }
   if (!isRecord(raw)) {
     return { value, issues: [{ file, reason: "设置不是对象" }] }
+  }
+  if ("features" in raw) {
+    const features = raw.features
+    if (!isRecord(features) || Object.keys(defaults).some(k=>typeof features[k] !== "boolean")) {
+      return {value,issues:[{file,reason:"功能设置损坏"}]}
+    }
+    value.features = {...defaults,...features}
   }
   if (raw.invoiceDate === "issue") value.invoiceDate = "issue"
   const amount = raw.budgetFen
@@ -185,7 +194,7 @@ function categoryFrom(raw: unknown, file: string, issues: ReadIssue[]): Category
 
 /**
  * type 不是 income / expense，或 amountFen 存在但不是非负整数分时丢掉该条
- * 缺 amountFen 记 0，缺 categorySource 记 manual，缺 invoiceIds 记空数组
+ * 缺 amountFen 记 0，缺 categorySource 记 manual，无发票记空字符串
  */
 function billFrom(raw: unknown, file: string, issues: ReadIssue[]): Bill | null {
   if (!isRecord(raw)) {
@@ -205,10 +214,17 @@ function billFrom(raw: unknown, file: string, issues: ReadIssue[]): Bill | null 
     }
     amountFen = amount
   }
-  const invoiceIds: string[] = []
-  if (Array.isArray(raw.invoiceIds)) {
-    for (const item of raw.invoiceIds) {
-      if (typeof item === "string") invoiceIds.push(item)
+  const attachments: Attachment[] = []
+  if (raw.attachments !== undefined) {
+    if (!Array.isArray(raw.attachments)) issues.push({file,reason:"附件列表损坏"})
+    else for (const a of raw.attachments) {
+      if (!isRecord(a) || !/^[a-zA-Z0-9_-]+$/.test(text(a,"id")) || !text(a,"fileName") ||
+          typeof a.size !== "number" || !Number.isSafeInteger(a.size) || a.size <= 0 ||
+          attachments.some(item => item.id === a.id)) {
+        issues.push({file,reason:"附件信息损坏"})
+        continue
+      }
+      attachments.push({id:text(a,"id"),fileName:text(a,"fileName"),mime:text(a,"mime"),size:a.size})
     }
   }
   const categorySource: CategorySource = raw.categorySource === "auto" ? "auto" : "manual"
@@ -219,7 +235,10 @@ function billFrom(raw: unknown, file: string, issues: ReadIssue[]): Bill | null 
     amountFen,
     categoryId: text(raw, "categoryId"),
     remark: text(raw, "remark"),
-    invoiceIds,
+    invoiceId:text(raw,"invoiceId"),
+    ...(text(raw,"tripId") ? {tripId:text(raw,"tripId")} : {}),
+    ...(!raw.invoiceId && raw.needsInvoice === true ? {needsInvoice:true} : {}),
+    ...(attachments.length ? {attachments} : {}),
     categorySource,
   }
 }

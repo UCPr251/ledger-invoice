@@ -53,7 +53,7 @@ async function restore() {
 <template>
   <section class="card stack">
     <h2>整库备份</h2>
-    <p>「{{ l.bookName }}」有 {{ l.bills.length }} 笔账单、{{ l.invoices.length }} 张发票。仅备份本账本的全部收支、报销状态、发票原件、预算、类别、图标和规则。</p>
+    <p>「{{ l.bookName }}」有 {{ l.bills.length }} 笔账单。备份包括本账本的所有数据、附件和设置，也包含已关闭功能的数据。</p>
     <div><button class="primary" :disabled="busy" @click="download"><Glyph name="export"/>导出备份 ZIP</button></div>
   </section>
   <section class="card stack">
@@ -65,7 +65,7 @@ async function restore() {
   <p v-if="!backup && error" role="alert" class="error">{{ error }}</p>
   <Sheet v-if="backup" title="确认替换当前账本？" :busy="busy" @close="backup = undefined">
     <strong>{{ name }}</strong>
-    <p class="warn">将 {{ backup.length }} 个文件恢复到「{{ l.bookName }}」。此账本中未包含在备份里的数据和发票原件将被删除，其他账本不受影响。</p>
+    <p class="warn">将 {{ backup.length }} 个文件恢复到「{{ l.bookName }}」。此账本中未包含在备份里的数据和附件将被删除，其他账本不受影响。</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <template #footer>
       <button :disabled="busy" @click="backup = undefined">取消</button>

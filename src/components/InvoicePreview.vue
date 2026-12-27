@@ -7,7 +7,7 @@ import { message, useLedger } from "@/app/ledger.ts"
 import Glyph from "./Glyph.vue"
 import Sheet from "./Sheet.vue"
 
-const { file, source } = defineProps<{ source?: File, file: Pick<InvoiceMeta,"id"|"fileName"|"mime"> }>()
+const { file, source, attachment } = defineProps<{ attachment?:boolean, source?: File, file: Pick<InvoiceMeta,"id"|"fileName"|"mime"> }>()
 const emit = defineEmits<{ close: [] }>()
 const l = useLedger()
 const canvas = ref<HTMLCanvasElement>()
@@ -38,14 +38,14 @@ async function render(n: number) {
 }
 onMounted(async () => {
   try {
-    bytes = source ? new Uint8Array(await source.arrayBuffer()) : await invoiceBytes(l.repo,file)
+    bytes = source ? new Uint8Array(await source.arrayBuffer()) : attachment ? await l.repo.readAttachment(file.id) : await invoiceBytes(l.repo,file)
     if (closed) return
-    if (!bytes?.length) throw new Error("未找到发票原件，请检查工作空间同步")
+    if (!bytes?.length) throw new Error("未找到原件，请检查工作空间同步")
     ready.value = true
     if (file.mime === "application/pdf") {
       task = openPdf(bytes)
       await render(1)
-    } else {
+    } else if (["image/jpeg","image/png","image/webp"].includes(file.mime)) {
       image.value = URL.createObjectURL(new Blob([bytes.slice()], {type:file.mime}))
     }
   } catch (e) { error.value = message(e) }
@@ -64,13 +64,14 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <Sheet class="invoice-preview" title="发票原件" @close="emit('close')">
+  <Sheet class="invoice-preview" :title="attachment ? '账单附件' : '发票原件'" @close="emit('close')">
     <small>{{ file.fileName }}</small>
-    <p v-if="loading" role="status">正在加载票面…</p>
+    <p v-if="loading" role="status">正在加载文件…</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <div v-show="!loading && !error" class="preview-frame" :class="{zoom}">
       <img v-if="image" :src="image" alt="发票原件" @error="error = '图片无法预览'">
-      <canvas v-else ref="canvas" aria-label="发票票面"/>
+      <canvas v-else-if="file.mime==='application/pdf'" ref="canvas" aria-label="PDF 预览"/>
+      <p v-else>该文件可保存到本地后打开。</p>
     </div>
     <template #footer>
       <div v-if="pages > 1" class="preview-page">
@@ -78,7 +79,7 @@ onBeforeUnmount(() => {
         <small>{{ page }}/{{ pages }}</small>
         <button class="square" aria-label="下一页" :disabled="loading || page === pages" @click="render(page+1)"><Glyph name="right"/></button>
       </div>
-      <button v-if="!error" :disabled="loading" @click="zoom = !zoom">{{ zoom ? "适宽" : "放大" }}</button>
+      <button v-if="!error && (image || file.mime==='application/pdf')" :disabled="loading" @click="zoom = !zoom">{{ zoom ? "适宽" : "放大" }}</button>
       <button class="primary" :disabled="!ready" @click="download">保存原件</button>
     </template>
   </Sheet>

@@ -16,14 +16,13 @@ export function invoiceGroups(bills: readonly Bill[], index: readonly InvoiceInd
   const groups = new Map<string, InvoiceGroup>()
   for (const bill of bills) {
     if (bill.date < period.from || (period.to && bill.date > period.to)) continue
-    for (const id of new Set(bill.invoiceIds)) {
-      const invoice = byId.get(id)
-      if (!invoice || (status !== "all" && invoice.reimbursed !== (status === "paid"))) continue
-      const group: InvoiceGroup = groups.get(id) ?? { invoice, bills: [], amountFen: 0 }
-      group.bills.push(bill)
-      group.amountFen = addFen(group.amountFen, bill.amountFen)
-      groups.set(id, group)
-    }
+    const id = bill.invoiceId
+    const invoice = byId.get(id)
+    if (!invoice || (status !== "all" && invoice.reimbursed !== (status === "paid"))) continue
+    const group: InvoiceGroup = groups.get(id) ?? { invoice, bills: [], amountFen: 0 }
+    group.bills.push(bill)
+    group.amountFen = addFen(group.amountFen, bill.amountFen)
+    groups.set(id, group)
   }
   const needle = text.trim().toLowerCase()
   const result = [...groups.values()].filter(({ invoice, bills }) => !needle ||

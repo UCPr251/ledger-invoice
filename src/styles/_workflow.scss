@@ -1,0 +1,76 @@
+.ledger-invoice-host .ledger {
+  .hero.wide { grid-column: 1 / -1; }
+  .capabilities header { padding-bottom: 16px; }
+  .feature {
+    display:flex; align-items:center; gap:14px; padding:18px 0; border-top:1px solid var(--line);
+    &.child { margin-left:50px; }
+    &.locked { opacity:.52; }
+    small { display:block; margin-top:4px; }
+    .feature-icon { display:grid; place-items:center; width:36px; height:36px; flex:none; color:var(--primary); background:var(--tint); border-radius:11px; }
+  }
+  .capabilities .toggle {
+    flex:none; border:0; width:44px; padding:3px; height:26px; min-height:26px; border-radius:16px;
+    justify-content:flex-start; background:color-mix(in srgb,var(--muted) 54%,var(--line));
+    i {display:block; width:20px; height:20px; border-radius:50%; background:white; box-shadow:0 1px 4px #001d202a; transition:transform .15s;}
+    &[aria-checked=true] {background:#09795f;}
+    &[aria-checked=true] i { transform:translateX(18px); }
+    &:enabled:hover {box-shadow:0 0 0 4px var(--tint);}
+  }
+  .work-tabs { width:fit-content; }
+  .trip-select, .claim-top .li-picker {width:min(100%,280px);}
+  .claim-top .li-picker {max-width:51%;}
+  .work-cards {
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr)); gap:var(--gap);
+    h2, small { overflow-wrap:anywhere; }
+    .card {justify-content:space-between;}
+  }
+  .work-figures {
+    display:grid; grid-template-columns:1fr 1fr; padding:14px; gap:12px; border-radius:12px;
+    color:var(--muted); background:var(--canvas); font-size:13px;
+    b {display:block; font-size:clamp(16px,2.1cqw,22px); overflow-wrap:anywhere;}
+    b:not(.income) {color:var(--ink);}
+  }
+  .work-links, .batch .actions {flex-wrap:wrap;}
+  .work-links {justify-content:flex-start;}
+  .work-links > button:last-child {margin-left:auto;}
+  .claim-picker {
+    .line {border-top:1px solid var(--line); padding:10px 0;}
+    label {display:flex; gap:10px; align-items:center; cursor:pointer;}
+    span {overflow-wrap:anywhere;}
+    small {display:block;}
+  }
+  .check-line {display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px;}
+  .bill-files {border-top:1px solid var(--line); padding-top:6px;}
+  .match-list {
+    margin-top:7px;
+    .link {display:flex; width:100%; justify-content:space-between;}
+    span {white-space:normal; text-align:left; overflow-wrap:anywhere; flex:1;}
+  }
+  .review-fields.linked > :not([aria-label="报销状态"]) {display:none;}
+  .review-fields.linked {display:flex; justify-content:flex-end; margin-top:6px;}
+  .review-fields.linked .switches {width:150px;}
+  .review-row [inert] {opacity:.55;}
+  .field input:disabled {opacity:.5;}
+  .record .tag {flex:none;}
+  .invoice-list .batch {flex-wrap:wrap;}
+}
+@container ledger (max-width: 1030px) {
+  .ledger-invoice-host .ledger {
+    .appbar nav button {gap:4px; padding-inline:5px;}
+    .appbar {gap:12px;}
+    .appbar .brand {max-width:20cqw;}
+    .appbar nav {gap:2px;}
+  }
+}
+@container ledger (max-width:760px) {
+  .ledger-invoice-host .ledger {
+    .feature {gap:10px; padding:14px 0;}
+    .feature.child {margin-left:22px;}
+    .work-tabs, .trip-select {width:100%;}
+    .settings-tabs {gap:2px;}
+    .settings-tabs button {padding-inline:3px;}
+    .invoice-list .batch .actions {gap:4px;}
+    .invoice-list .batch .actions button {padding-inline:6px; font-size:12px;}
+    .appbar .brand {max-width:calc(100% - 116px);}
+  }
+}

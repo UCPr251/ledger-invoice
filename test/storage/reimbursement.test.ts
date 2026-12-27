@@ -13,7 +13,7 @@ function invoice(id:string): InvoiceMeta {
 }
 
 function bill(id:string,date:string,amountFen:number,invoiceIds:string[]): Bill {
-  return {id, date, amountFen, type:"expense", categoryId:"travel", categorySource:"manual", remark:"机场", invoiceIds}
+  return {id, date, amountFen, type:"expense", categoryId:"travel", categorySource:"manual", remark:"机场", invoiceId:invoiceIds[0] || ""}
 }
 
 async function prepare() {

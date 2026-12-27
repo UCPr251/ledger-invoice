@@ -56,7 +56,7 @@ describe("bill files", () => {
     await assert.rejects(() => repo.saveBill(bill("bad-amount", "expense", "2026-11-01", -1, "meal")), MoneyError)
     assert.equal(port.writes.length, writesBeforeReject)
 
-    await repo.saveBill({ ...moved, date: "2026-12-01", amountFen: 300 })
+    await repo.saveBill({ ...moved, date: "2026-12-01", amountFen: 300 },moved)
     assert.deepEqual(monthFiles(port.writes).sort(), ["bills/2026-11.json", "bills/2026-12.json"])
 
     const november = await repo.loadBills({ from: "2026-11-01", to: "2026-11-30" })
@@ -70,7 +70,7 @@ describe("bill files", () => {
     const aloneRepo = new LedgerRepository(alone)
     await aloneRepo.saveBill(bill("only", "expense", "2026-11-09", 1, "meal"))
     alone.removes.length = 0
-    await aloneRepo.saveBill(bill("only", "expense", "2026-12-02", 1, "meal"))
+    await aloneRepo.saveBill(bill("only", "expense", "2026-12-02", 1, "meal"),bill("only","expense","2026-11-09",1,"meal"))
     assert.deepEqual(alone.removes, ["bills/2026-11.json"])
     alone.reads.length = 0
     const left = await aloneRepo.loadBills()
@@ -112,7 +112,7 @@ describe("bill files", () => {
     await repo.saveBill(bill("moved", "expense", "2026-11-08", 250, "meal"))
 
     steps.length = 0
-    await repo.saveBill(bill("moved", "expense", "2026-12-01", 300, "meal"))
+    await repo.saveBill(bill("moved", "expense", "2026-12-01", 300, "meal"),bill("moved","expense","2026-11-08",250,"meal"))
     const rewrittenAt = steps.findIndex((step) => step.name === "bills/2026-11.json" && step.op !== "read")
     const decemberAt = steps.findIndex((step) =>
       step.op === "write" && step.name === "bills/index.json" && step.months?.includes("2026-12"))
@@ -123,7 +123,7 @@ describe("bill files", () => {
     assert.equal(steps[rewrittenAt]?.op, "write")
 
     steps.length = 0
-    await repo.saveBill(bill("kept", "expense", "2027-03-02", 100, "meal"))
+    await repo.saveBill(bill("kept", "expense", "2027-03-02", 100, "meal"),bill("kept","expense","2026-11-02",100,"meal"))
     const removedAt = steps.findIndex((step) => step.name === "bills/2026-11.json" && step.op !== "read")
     const marchAt = steps.findIndex((step) =>
       step.op === "write" && step.name === "bills/index.json" && step.months?.includes("2027-03"))
@@ -151,7 +151,7 @@ describe("bill files", () => {
     port.writes.length = 0
     port.removes.length = 0
     await assert.rejects(
-      () => repo.saveBill(bill("only", "expense", "2026-12-02", 2, "meal")),
+      () => repo.saveBill(bill("only", "expense", "2026-12-02", 2, "meal"),bill("only","expense","2026-11-09",1,"meal")),
       (error: unknown) => {
         assert.ok(error instanceof Error)
         assert.equal(error.message, "index failed")
@@ -178,13 +178,13 @@ describe("bill files", () => {
     await repo.saveInvoice(invoice("inv-nov", "AB-11", ""))
     await repo.saveInvoice(invoice("inv-dec", "AB-12", ""))
     await repo.saveInvoice(invoice("unused", "AB-99", "星巴克"))
-    await repo.saveBill(bill("oct-ride", "expense", "2026-10-02", 5, "travel", { invoiceIds: ["inv-oct"] }))
+    await repo.saveBill(bill("oct-ride", "expense", "2026-10-02", 5, "travel", { invoiceId: "inv-oct" }))
     await repo.saveBill(bill("nov-breakfast", "expense", "2026-11-03", 10, "breakfast", {
       remark: "星巴克",
-      invoiceIds: ["inv-nov"],
+      invoiceId: "inv-nov",
     }))
     await repo.saveBill(bill("nov-wage", "income", "2026-11-20", 20, "wage"))
-    await repo.saveBill(bill("dec-meal", "expense", "2026-12-01", 100, "meal", { invoiceIds: ["inv-dec"] }))
+    await repo.saveBill(bill("dec-meal", "expense", "2026-12-01", 100, "meal", { invoiceId: "inv-dec" }))
     await port.write("bills/2026-09.json", {
       version: 1,
       bills: [bill("hidden", "expense", "2026-09-01", 1, "meal")],
@@ -413,7 +413,7 @@ describe("partial files", () => {
       version: 1,
       bills: [
         { id: "partial", type: "expense" },
-        { id: "auto", type: "income", categorySource: "auto", invoiceIds: ["a"] },
+        { id: "auto", type: "income", categorySource: "auto", invoiceId: "a" },
       ],
     }))
     await port.write("invoices/inv-1.json", { version: 1 })
@@ -443,7 +443,7 @@ describe("partial files", () => {
         amountFen: 0,
         categoryId: "",
         remark: "",
-        invoiceIds: [],
+        invoiceId: "",
         categorySource: "manual",
       },
       {
@@ -453,7 +453,7 @@ describe("partial files", () => {
         amountFen: 0,
         categoryId: "",
         remark: "",
-        invoiceIds: ["a"],
+        invoiceId: "a",
         categorySource: "auto",
       },
     ])
@@ -521,7 +521,7 @@ function bill(
   date: string,
   amountFen: number,
   categoryId: string,
-  extra: Partial<Pick<Bill, "remark" | "invoiceIds">> = {},
+  extra: Partial<Pick<Bill, "remark" | "invoiceId">> = {},
 ): Bill {
   return {
     id,
@@ -530,7 +530,7 @@ function bill(
     amountFen,
     categoryId,
     remark: extra.remark ?? "",
-    invoiceIds: extra.invoiceIds ?? [],
+    invoiceId: extra.invoiceId ?? "",
     categorySource: "manual",
   }
 }
