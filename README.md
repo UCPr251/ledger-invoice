@@ -12,6 +12,8 @@ Extract the contents of `package.zip` directly into `data/plugins/ledger-invoice
 
 ## Using the ledger
 
+Select the book name in the upper left to switch books, rename a book or create a new one. The default book keeps your existing data. Each new book has separate bills, invoices, reimbursement status, categories, custom icons, rules, budget and preferences. Each device remembers its own selection. Backup and restore apply only to the current book.
+
 - **记一笔** opens a blank expense for today. Edit an existing entry to change its details, attach an invoice later, replace it or remove it. Attachments added here do not trigger PDF recognition.
 - **挂票记账** reads a text-based PDF locally and suggests a date, tax-inclusive total or railway fare, and category. It prefers payment or trip dates by default. Choose the issue date under **管理 → 识别规则** or switch dates for one entry. Split a shared invoice into individual trips when needed. PNG and JPEG attachments require manual entry.
 - **本月** shows the selected month, spending against a single recurring monthly budget, a category breakdown and daily trends. **账单** supports search, custom date ranges, category subtrees, income or expense filters and invoice status.
@@ -22,7 +24,7 @@ A new invoice starts as pending. All entries linked to it share one status. You 
 
 ## Storage
 
-The plugin stores monthly JSON files, indexes and original attachments in `data/storage/petal/ledger-invoice/`. Amounts use integer fen. Let workspace sync finish before switching devices. Removing the last link to an invoice also removes its original file. Back up your ledger before confirming a full restore, which replaces the current library.
+The default book stores monthly JSON files, indexes and original attachments in `data/storage/petal/ledger-invoice/`. New books use separate `books/<id>/` directories. The synced `books.json` catalog contains book names and IDs. Amounts use integer fen. Let workspace sync finish before switching devices. Removing the last link to an invoice also removes its original file. Back up your ledger before confirming a full restore, which replaces the current book.
 
 ## Development
 

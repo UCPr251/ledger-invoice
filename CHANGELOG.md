@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.0
+
+- Create, rename and switch books. Each book has its own data, attachments, settings, backup and restore.
+- Offer 105 categories and subcategories, 61 SVG icons and search in category and icon pickers.
+- Use billed services to distinguish courier fees from the goods being shipped.
+- Prevent text selection from dismissing the editor and keep empty date placeholders unselectable.
+
 ## v0.1.0
 
 - Render railway tickets with local Chinese character maps and extract their fares and boarding dates.
