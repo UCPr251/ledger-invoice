@@ -34,6 +34,7 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   const toast = ref("")
   const ready = ref(false)
   const importing = ref(false)
+  const batchFiles = shallowRef<File[] | null>(null)
   const editor = shallowRef<{ bill?: Bill, seed?: ImportInvoiceResult } | null>(null)
   let timer: ReturnType<typeof setTimeout>
   let sequence = 0
@@ -90,6 +91,7 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
     const seed = editor.value?.seed
     if (seed) dropPendingInvoice(repo, seed.invoice.id)
     editor.value = null
+    batchFiles.value = null
   }
   function edit(bill?: Bill) {
     close()
@@ -97,9 +99,14 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   }
   async function recognize(event: Event) {
     const input = event.target as HTMLInputElement
-    const file = input.files?.[0]
+    const files = Array.from(input.files ?? [])
+    const file = files[0]
     input.value = ""
-    if (!file || importing.value) return
+    if (!file || importing.value || batchFiles.value) return
+    if (files.length > 1) {
+      batchFiles.value = files
+      return
+    }
     importing.value = true
     try {
       const seed = await importInvoiceFile(repo, file, categories.value, rules.value, true, invoiceDate.value)
@@ -128,7 +135,7 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   })
   return reactive({
     repo: markRaw(repo), bookName: computed(bookName), page, month, period, status, bills, categories, rules, icons, invoices, budget, ready, error,
-    editor, invoiceDate, importing, toast, notify, navigate, refresh, refreshLocal, close, edit, recognize, saved, download,
+    editor, batchFiles, invoiceDate, importing, toast, notify, navigate, refresh, refreshLocal, close, edit, recognize, saved, download,
     categoryMap: computed(() => new Map(categories.value.map(item => [item.id, item]))),
     invoiceMap: computed(() => new Map(invoices.value.map(item => [item.id, item]))),
     dispose() { ++sequence; close(); clearTimeout(timer) },

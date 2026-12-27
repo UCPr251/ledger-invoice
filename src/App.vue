@@ -6,6 +6,7 @@ import MonthBoard from "@/views/MonthBoard.vue"
 import BillBoard from "@/views/BillBoard.vue"
 import InvoiceBoard from "@/views/InvoiceBoard.vue"
 import ManageBoard from "@/views/ManageBoard.vue"
+import BatchSheet from "@/components/BatchSheet.vue"
 import BillSheet from "@/components/BillSheet.vue"
 import Glyph from "@/components/Glyph.vue"
 
@@ -29,7 +30,7 @@ defineExpose({
   <div class="ledger" :class="{ 'is-mobile': mobile }">
     <header class="appbar">
       <button class="brand" :aria-label="'切换账本，当前为'+bookName" :title="bookName" aria-haspopup="dialog"
-        :disabled="l.importing || !!l.editor" @click="emit('books')">
+        :disabled="l.importing || !!l.editor || !!l.batchFiles" @click="emit('books')">
         <span><Glyph name="book"/></span><b>{{ bookName }}</b><Glyph name="down"/>
       </button>
       <nav aria-label="账票本">
@@ -43,8 +44,8 @@ defineExpose({
         </template>
       </nav>
       <div class="actions">
-        <input ref="picker" type="file" hidden accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" @change="l.recognize">
-        <button class="attach" :disabled="!l.ready || !!l.error || l.importing" @click="picker?.click()"><Glyph name="upload"/>{{ l.importing ? '读取中…' : '挂票记账' }}</button>
+        <input ref="picker" type="file" hidden multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" @change="l.recognize">
+        <button class="attach" title="可一次选择多份 PDF，核对后保存" :disabled="!l.ready || !!l.error || l.importing" @click="picker?.click()"><Glyph name="upload"/>{{ l.importing ? '读取中…' : '挂票记账' }}</button>
         <button class="primary add-desktop" :disabled="!l.ready || !!l.error || l.importing" @click="l.edit()"><Glyph name="plus"/>记一笔</button>
       </div>
     </header>
@@ -61,7 +62,8 @@ defineExpose({
         </template>
       </div>
     </main>
-    <BillSheet v-if="l.editor" :key="l.editor.bill?.id || 'new'" :bill="l.editor.bill" :seed="l.editor.seed"/>
+    <BatchSheet v-if="l.batchFiles" :files="l.batchFiles"/>
+    <BillSheet v-else-if="l.editor" :key="l.editor.bill?.id || 'new'" :bill="l.editor.bill" :seed="l.editor.seed"/>
     <div v-if="l.toast" class="li-toast" role="status">{{ l.toast }}</div>
   </div>
 </template>

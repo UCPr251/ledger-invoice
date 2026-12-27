@@ -73,6 +73,26 @@ export async function importInvoiceFile(
   recognize = true,
   preference: InvoiceDatePreference = "actual",
 ): Promise<ImportInvoiceResult> {
+  const { invoice, bytes, prefill, splitLines } = await readInvoice(file,categories,rules,recognize,preference)
+  const duplicate = await repo.findInvoiceDuplicate(invoice.contentHash,invoice.invoiceNumber)
+  if (duplicate) {
+    const duplicateBills = await repo.billsReferencingInvoice(duplicate.id)
+    return {
+      invoice: {...invoice, ...duplicate},
+      prefill: {...prefill,invoiceId:duplicate.id},
+      duplicateBills, splitLines,
+    }
+  }
+  if (!pending.has(repo)) pending.set(repo,new Map())
+  pending.get(repo)!.set(invoice.id,bytes)
+  return { invoice, prefill, duplicateBills: [], splitLines }
+}
+
+/** 批量核对只保留 File 引用和识别结果，每次处理一份 PDF。 */
+export async function readInvoice(
+  file: File, categories: readonly Category[], rules: readonly Rule[],
+  recognize: boolean, preference: InvoiceDatePreference,
+) {
   const mime = mimeFromName(file.name) || file.type
   if (!ACCEPT.has(mime)) throw new Error("仅支持 pdf、png、jpg")
   const bytes = new Uint8Array(await file.arrayBuffer())
@@ -87,19 +107,9 @@ export async function importInvoiceFile(
     }
   }
   const parsed = parseInvoiceText(text)
-  const duplicate = await repo.findInvoiceDuplicate(contentHash, parsed.invoiceNumber)
-  const existingId = duplicate?.id
   const invoice: InvoiceMeta = {
-    id: existingId ?? crypto.randomUUID(),
-    fileName: duplicate?.fileName ?? file.name,
-    mime: duplicate?.mime ?? mime,
-    contentHash,
-    invoiceNumber: parsed.invoiceNumber,
-    text,
-  }
-  if (!existingId) {
-    if (!pending.has(repo)) pending.set(repo,new Map())
-    pending.get(repo)!.set(invoice.id,bytes)
+    id: crypto.randomUUID(), fileName: file.name, mime, contentHash,
+    invoiceNumber: parsed.invoiceNumber, text,
   }
   const matched = text && !parsed.multiple ? matchText(text, rules, categories) : { categoryId: "" }
   const date = preferredInvoiceDate(parsed, preference)
@@ -112,8 +122,6 @@ export async function importInvoiceFile(
     remark: parsed.multiple ? "" : invoiceRemark(text),
     invoiceId: invoice.id,
   }
-  let duplicateBills: Bill[] = []
-  if (existingId) duplicateBills = await repo.billsReferencingInvoice(invoice.id)
   const split = parsed.totalFen === null
     ? []
     : splitInvoiceLines(text, parsed.totalFen).map((line) => ({
@@ -126,7 +134,7 @@ export async function importInvoiceFile(
   return {
     invoice,
     prefill,
-    duplicateBills,
+    bytes,
     splitLines: split,
   }
 }

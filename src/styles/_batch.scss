@@ -1,0 +1,50 @@
+.ledger-invoice-host .ledger .import-review {
+  grid-template-columns: minmax(0, 1fr);
+  .li-sheet { width: min(850px,100%); height: min(900px,100%); }
+  .sheet-content { flex: 1; padding-top: 0; background: var(--canvas); gap: 12px; }
+  .review-toolbar {
+    background: var(--paper); position: sticky; top: 0; z-index: 1;
+    padding: 6px var(--pad) 12px; margin-inline: calc(-1 * var(--pad)); border-bottom: 1px solid var(--line);
+    strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
+  .review-row {
+    background: var(--paper); padding: 12px 16px 15px; border-radius: 13px; border: 1px solid var(--line);
+    &.skip { border-style: dashed; background: transparent; color: var(--muted); }
+    > small { display: block; margin-top: 7px; }
+    .switches { width: 100%; }
+    .switches button { padding-inline: 5px; }
+  }
+  .review-head {
+    margin-bottom: 10px;
+    label { cursor: pointer; justify-content: flex-start; }
+    label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    b { color: var(--muted); font-size: 13px; }
+  }
+  .review-fields {
+    display: grid; align-items: end; gap: 10px;
+    grid-template-columns: minmax(0,1fr) minmax(147px,1.1fr) minmax(0,1.3fr) minmax(136px,1fr);
+    .field { font-size: 12px; color: var(--muted); gap: 4px; }
+    .field input, .field .li-picker { color: var(--ink); }
+    input[inputmode] { font-weight: 650; font-size: 16px; }
+    .review-note { grid-column: span 3; }
+  }
+  .review-tip { color: var(--warn); }
+  .review-total { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+  .review-total b { font-size: 16px; }
+}
+@container ledger (max-width: 740px) {
+  .ledger-invoice-host .ledger .import-review {
+    .li-sheet { height: 100%; }
+    .sheet-content { padding-inline: 10px; }
+    .review-row { padding: 8px 10px 12px; }
+    .review-head { gap: 6px; }
+    .review-fields {
+      grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px;
+      .review-note { grid-column: auto; }
+      input { padding-inline: 6px; }
+    }
+    .review-toolbar { margin-inline: -10px; padding-inline: 12px; }
+    .review-total { flex-basis: 100%; }
+    footer { gap: 6px; padding-block: 10px; }
+  }
+}

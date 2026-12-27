@@ -7,6 +7,7 @@ import type {
   Rule,
   Settings,
 } from "../domain/model.ts"
+import { InvoiceMatches } from "../domain/invoices/duplicates.ts"
 import { assertFen } from "../domain/money/money.ts"
 import { fileExt } from "../domain/invoices/invoice-export.ts"
 import {
@@ -45,6 +46,14 @@ const ROOT_JSON = [
   BILL_INDEX_FILE,
   INVOICE_INDEX_FILE,
 ] as const
+
+export interface BatchEntry {
+  bill: Bill
+  invoice: InvoiceMeta
+  previous?: InvoiceIndexRow
+  reimbursed: boolean
+  source: Blob
+}
 
 interface Stored<T> {
   value: T
@@ -224,7 +233,71 @@ export class LedgerRepository {
     }
   }
 
-  /** 拆票一次校验所有日期，每月只写一次。跨月写入失败时按原样回退。 */
+  /** 同批新票只写一份原件，旧票保留原件和元数据。核对期间发生变化则停止。 */
+  async saveInvoiceBatch(entries: readonly BatchEntry[]) {
+    if (!entries.length) throw new Error("请先选择发票")
+    const original = await this.requireInvoiceIndex()
+    const categories = await this.loadCategories()
+    if (categories.issues.length) throw new Error("类别读取失败，请稍后重试")
+    const known = new Set(categories.value.map(c => c.id))
+    const matches = new InvoiceMatches<InvoiceIndexRow>()
+    const index = original.map(item => ({...item}))
+    for (const row of index) matches.add(row,row)
+    const assets: BatchEntry[] = []
+    const bills: Bill[] = []
+    const ids = new Set(original.map(row => row.id))
+    const states = new Map<string,boolean>()
+    for (const entry of entries) {
+      const {bill,invoice,previous,reimbursed} = entry
+      assertFen(bill.amountFen)
+      billMonth(bill.date)
+      if (bill.categoryId && !known.has(bill.categoryId)) throw new Error("类别已移除，请重新选择")
+      let row = matches.find(invoice)
+      if (previous?.id !== (row && ids.has(row.id) ? row.id : undefined) ||
+          (previous && !states.has(previous.id) && row?.reimbursed !== previous.reimbursed)) {
+        throw new Error("发票或报销状态已在其他窗口更改，请重新导入核对")
+      }
+      if (!row) {
+        const {id,contentHash,invoiceNumber,fileName,mime} = invoice
+        if (!/^[a-zA-Z0-9_-]+$/.test(id) || id === "index" || index.some(r => r.id === id)
+          || !contentHash || !entry.source.size) throw new Error("发票文件或标识无效")
+        row = {id,contentHash,invoiceNumber,fileName,mime,reimbursed}
+        index.push(row)
+        assets.push(entry)
+      }
+      matches.add(invoice,row)
+      if (states.has(row.id) && states.get(row.id) !== reimbursed) throw new Error("同张发票请使用一致的报销状态")
+      states.set(row.id,reimbursed)
+      row.reimbursed = reimbursed
+      bills.push({...bill,invoiceIds:[row.id]})
+    }
+    const undo: Array<() => Promise<void>> = []
+    try {
+      for (const {invoice,source} of assets) {
+        const {id,fileName,mime} = invoice
+        await this.saveInvoiceBytes(id,fileName,mime,new Uint8Array(await source.arrayBuffer()))
+        undo.push(() => this.removeInvoiceAsset(id,fileName,mime))
+        await this.writeInvoiceMeta(invoice)
+        undo.push(() => this.port.remove(invoiceFile(id)!))
+      }
+      const latest = await this.requireInvoiceIndex()
+      if (JSON.stringify(latest) !== JSON.stringify(original)) throw new Error("发票清单已更改，请重新核对")
+      await this.port.write(INVOICE_INDEX_FILE, { version: 1, invoices: index })
+      undo.push(() => original.length
+        ? this.port.write(INVOICE_INDEX_FILE, { version: 1, invoices: original })
+        : this.port.remove(INVOICE_INDEX_FILE))
+      await this.saveSplit(bills)
+    } catch (e) {
+      let failed = false
+      for (const action of undo.reverse()) {
+        try { await action() } catch { failed = true }
+      }
+      if (failed) throw new Error("部分文件回退失败，请先检查账本和发票再重试")
+      throw e
+    }
+  }
+
+  /** 拆票或批量新增时每月只写一次。跨月写入失败时按原样回退。 */
   async saveSplit(rows: readonly Bill[]) {
     const index = await this.readIndex()
     if (index.broken || index.issues.length) throw new Error("无法读取账单月份索引")
@@ -241,9 +314,10 @@ export class LedgerRepository {
     try {
       for (const [month, items] of grouped) {
         const file = monthFile(month)
-        const old = await this.requireBills(file, "拆分已取消", !months.has(month))
+        const old = await this.requireBills(file, "保存已取消", !months.has(month))
         const ids = new Set(items.map(b => b.id))
-        const bills = [...old.filter(b => !ids.has(b.id)), ...items]
+        if (ids.size !== items.length || old.some(b => ids.has(b.id))) throw new Error("账单已存在，请刷新后重试")
+        const bills = [...old, ...items]
         await this.port.write(file, { version: 1, bills })
         undo.push(() => old.length || index.months.includes(month)
           ? this.port.write(file, { version: 1, bills: old }) : this.port.remove(file))
@@ -254,7 +328,7 @@ export class LedgerRepository {
       }
     } catch (e) {
       const results = await Promise.allSettled(undo.map(action => action()))
-      if (results.some(r => r.status === "rejected")) throw new Error("拆分未完成，回退失败，请核对账单")
+      if (results.some(r => r.status === "rejected")) throw new Error("保存未完成，回退失败，请核对账单")
       throw e
     }
   }
@@ -296,6 +370,11 @@ export class LedgerRepository {
   }
 
   async saveInvoice(invoice: InvoiceMeta): Promise<void> {
+    await this.writeInvoiceMeta(invoice)
+    await this.upsertInvoiceIndex(invoice)
+  }
+
+  private async writeInvoiceMeta(invoice: InvoiceMeta) {
     const file = invoiceFile(invoice.id)
     if (!file) throw new Error("发票 id 不能作为文件名")
     await this.port.write(file, {
@@ -307,7 +386,6 @@ export class LedgerRepository {
       invoiceNumber: invoice.invoiceNumber,
       text: invoice.text,
     })
-    await this.upsertInvoiceIndex(invoice)
   }
 
   async loadInvoiceIndex(): Promise<Stored<InvoiceIndexRow[]>> {
@@ -346,13 +424,9 @@ export class LedgerRepository {
     invoiceNumber: string,
   ): Promise<InvoiceIndexRow | null> {
     const index = await this.requireInvoiceIndex()
-    const hash = contentHash.trim()
-    const number = invoiceNumber.trim()
-    for (const row of index) {
-      if (hash && row.contentHash === hash) return row
-      if (number && row.invoiceNumber === number) return row
-    }
-    return null
+    const matches = new InvoiceMatches<InvoiceIndexRow>()
+    for (const row of index) matches.add(row,row)
+    return matches.find({contentHash,invoiceNumber}) ?? null
   }
 
   async saveInvoiceBytes(id: string, fileName: string, mime: string, bytes: Uint8Array): Promise<void> {

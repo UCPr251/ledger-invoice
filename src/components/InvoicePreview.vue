@@ -7,7 +7,7 @@ import { message, useLedger } from "@/app/ledger.ts"
 import Glyph from "./Glyph.vue"
 import Sheet from "./Sheet.vue"
 
-const { file } = defineProps<{ file: Pick<InvoiceMeta,"id"|"fileName"|"mime"> }>()
+const { file, source } = defineProps<{ source?: File, file: Pick<InvoiceMeta,"id"|"fileName"|"mime"> }>()
 const emit = defineEmits<{ close: [] }>()
 const l = useLedger()
 const canvas = ref<HTMLCanvasElement>()
@@ -38,7 +38,7 @@ async function render(n: number) {
 }
 onMounted(async () => {
   try {
-    bytes = await invoiceBytes(l.repo,file)
+    bytes = source ? new Uint8Array(await source.arrayBuffer()) : await invoiceBytes(l.repo,file)
     if (closed) return
     if (!bytes?.length) throw new Error("未找到发票原件，请检查工作空间同步")
     ready.value = true
