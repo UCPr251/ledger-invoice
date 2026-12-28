@@ -5,7 +5,7 @@ import {stages} from "@/domain/bills/workflow.ts"
 import {localToday} from "@/domain/bills/dates.ts"
 import {addFen} from "@/domain/money/money.ts"
 import {tripDefaults,tripDays,sumLines} from "@/domain/bills/allowance.ts"
-import {invoiceGroups,sumGroups} from "@/domain/invoices/register.ts"
+import {sumGroups} from "@/domain/invoices/register.ts"
 import type {Trip} from "@/domain/model.ts"
 import Sheet from "@/components/Sheet.vue"
 import DateField from "@/components/DateField.vue"
@@ -16,15 +16,14 @@ const draft=ref<Trip>(), original=shallowRef<Trip>()
 const error=ref(""), busy=ref(false), deleting=ref(false)
 const search=ref("")
 const previews=computed(()=>{
-  const groups=invoiceGroups(l.bills,l.invoices,{from:"",to:""})
   return Object.fromEntries(l.trips.map(t=>{
-    const {invoices,lines}=tripDefaults(t,l.allowance,l.claims,groups)
+    const {invoices,lines}=tripDefaults(t,l.allowance,l.claimIndex.byTrip,l.pendingInvoices)
     const allowance=sumLines(lines).allowance
-    const claims=l.claims.filter(c=>c.tripId===t.id)
+    const claims=l.claimIndex.byTrip.get(t.id) ?? []
     return [t.id,{allowance,total:addFen(sumGroups(invoices),allowance),claims}]
   }))
 })
-const rows=computed(()=>{
+const totals=computed(()=>{
   const stats=new Map(l.trips.map(t=>[t.id,{trip:t,count:0,expense:0,income:0,missing:0,files:new Set<string>()}]))
   for (const b of l.bills) {
     const row=stats.get(b.tripId || "")
@@ -34,9 +33,9 @@ const rows=computed(()=>{
     if (b.invoiceId) row.files.add(b.invoiceId)
     else if (b.needsInvoice) row.missing++
   }
-  return [...stats.values()].filter(r=>(r.trip.name+" "+r.trip.note).includes(search.value.trim()))
-    .sort((a,b)=>b.trip.from.localeCompare(a.trip.from))
+  return [...stats.values()].sort((a,b)=>b.trip.from.localeCompare(a.trip.from))
 })
+const rows=computed(()=>totals.value.filter(r=>(r.trip.name+" "+r.trip.note).includes(search.value.trim())))
 function edit(trip?:Trip) {
   error.value=""
   deleting.value=false
@@ -74,8 +73,10 @@ async function save() {
         </template>
       </div>
       <div v-if="l.claiming" class="trip-claims">
-        <button v-for="c in previews[r.trip.id].claims" :key="c.id" class="link" @click="l.claimEditor={original:c}">
-          <span>{{c.name}}</span>{{stages[c.state]}} · {{money(c.state==='paid'?c.paidFen:c.requestedFen)}} <Glyph name="right"/>
+        <small v-if="previews[r.trip.id].claims.length">关联报销单 · {{previews[r.trip.id].claims.length}} 单</small>
+        <button v-for="c in previews[r.trip.id].claims" :key="c.id" class="link" @click="l.showClaim(c.id)">
+          <Glyph name="claims"/><span>{{c.name}}</span><b>{{money(c.state==='paid'?c.paidFen:c.requestedFen)}}</b>
+          <span class="tag" :class="{paid:c.state==='paid'}">{{stages[c.state]}}</span> <Glyph name="right"/>
         </button>
         <button @click="l.claimEditor={tripId:r.trip.id}"><Glyph name="plus"/>生成报销单</button>
       </div>

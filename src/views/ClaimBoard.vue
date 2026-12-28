@@ -1,49 +1,63 @@
 <script setup lang="ts">
-import {computed,onMounted,ref} from "vue"
+import {computed,ref} from "vue"
 import {money,useLedger} from "@/app/ledger.ts"
 import {stages} from "@/domain/bills/workflow.ts"
-import {sumLines} from "@/domain/bills/allowance.ts"
 import {addFen} from "@/domain/money/money.ts"
 import LedgerSelect from "@/components/LedgerSelect.vue"
+import InvoiceExportSheet from "@/components/InvoiceExportSheet.vue"
 import Glyph from "@/components/Glyph.vue"
+import ClaimDetail from "./ClaimDetail.vue"
 
-const props=defineProps<{initial:string[]}>()
-const emit=defineEmits<{clear:[]}>()
 const l=useLedger()
-const state=ref("")
-const records=computed(()=>l.claims.filter(c=>!state.value || c.state===state.value))
-const outstanding=computed(()=>l.claims.filter(c=>c.state==="submitted").reduce((n,c)=>addFen(n,c.requestedFen),0))
-onMounted(()=>{
-  if (props.initial.length) {
-    l.claimEditor={invoiceIds:[...props.initial],tripId:l.tripId}
-    emit("clear")
-  }
+const state=ref(""), query=ref(""), exportId=ref("")
+const selected=computed(()=>l.claimIndex.byId.get(l.claimId))
+const exporting=computed(()=>l.claimIndex.byId.get(exportId.value))
+const records=computed(()=>{
+  const term=query.value.trim().toLowerCase()
+  return l.claims.filter(c=>(!state.value || c.state===state.value) &&
+    [c.name,c.note,l.features.trips ? l.tripOptions[c.tripId] : ""].join(" ").toLowerCase().includes(term))
 })
+const outstanding=computed(()=>l.claims.filter(c=>c.state==="submitted").reduce((n,c)=>addFen(n,c.requestedFen),0))
 </script>
 <template>
-  <div class="line claim-top">
-    <LedgerSelect v-model="state" label="报销进度" placeholder="全部进度" :options="stages"/>
-    <button class="primary" @click="l.claimEditor={tripId:l.tripId}"><Glyph name="plus"/>新建报销单</button>
-  </div>
-  <div class="hint">已提交待到账 {{money(outstanding)}} · 仅实收差补可记为收入，垫付费用不计收入。</div>
-  <div v-if="!records.length" class="card empty"><Glyph name="bills"/>暂无报销单，可一并申报差补和垫付款，也可以只报无票费用。</div>
-  <div class="work-cards">
-    <article v-for="c in records" :key="c.id" class="card stack">
-      <header class="line">
-        <div class="grow"><h2>{{c.name}}</h2><small>{{ c.invoiceIds.length }} 张发票 · {{c.lines.length}} 项无票费用 {{ c.submittedOn ? '· '+c.submittedOn+' 提交' : '' }} {{ c.paidOn ? '· '+c.paidOn+' 到账' : '' }}</small></div>
-        <span class="tag" :class="{paid:c.state==='paid'}">{{stages[c.state]}}</span>
-      </header>
-      <div class="work-figures">
-        <div>申请金额<b>{{money(c.requestedFen)}}</b></div>
-        <div>实际到账<b class="income">{{c.state==='paid'?money(c.paidFen):'—'}}</b></div>
-      </div>
-      <small v-if="l.features.trips && c.tripId">{{l.tripOptions[c.tripId]}}</small>
-      <small v-if="sumLines(c.lines).allowance">差补 {{money(sumLines(c.lines).allowance)}}<template v-if="c.state==='paid'"> · 实收 {{money(c.allowancePaidFen)}}{{c.recordIncome?' · 已记收入':''}}</template></small>
-      <small v-if="c.note">{{c.note}}</small>
-      <div class="line">
-        <span v-if="c.state==='paid' && c.requestedFen!==c.paidFen" class="tag">{{c.requestedFen>c.paidFen?'少到账':'多到账'}} {{money(Math.abs(c.requestedFen-c.paidFen))}}</span>
-        <button class="link" @click="l.claimEditor={original:c}">查看与更新<Glyph name="right"/></button>
-      </div>
-    </article>
-  </div>
+  <ClaimDetail v-if="selected" :key="selected.id" :claim="selected" @export="exportId=selected.id"/>
+  <template v-else>
+    <header class="line claim-list-title">
+      <div><h1>报销单</h1><small v-if="l.claims.length">共 {{l.claims.length}} 单 · 已提交待到账 <b>{{money(outstanding)}}</b></small></div>
+      <button class="primary" @click="l.claimEditor={}"><Glyph name="plus"/>新建报销单</button>
+    </header>
+    <div v-if="l.claims.length" class="claim-filter">
+      <label class="search"><Glyph name="search"/><input v-model="query" type="search" aria-label="搜索报销单" :placeholder="l.features.trips?'搜索报销单、行程或备注':'搜索报销单或备注'"></label>
+      <LedgerSelect v-model="state" label="筛选报销进度" placeholder="全部进度" :options="stages"/>
+    </div>
+    <div v-if="!records.length" class="card empty"><Glyph name="claims"/>
+      <template v-if="l.claims.length">没有符合条件的报销单</template>
+      <template v-else>暂无报销单。{{l.features.trips?'可在行程卡片上直接生成，也可单独申请无票费用。':'新建后可选择发票、添加差补和无票费用。'}}</template>
+    </div>
+    <div v-else class="work-cards claim-list">
+      <article v-for="c in records" :key="c.id" class="card">
+        <button class="claim-open" @click="l.showClaim(c.id)">
+          <span>
+            <span class="line"><strong>{{c.name}}</strong><span class="tag" :class="{paid:c.state==='paid'}">{{stages[c.state]}}</span></span>
+            <small v-if="l.features.trips && c.tripId">{{l.tripMap.get(c.tripId)?.from}} 至 {{l.tripMap.get(c.tripId)?.to}} · {{l.tripOptions[c.tripId]}}</small>
+            <small>{{c.invoiceIds.length}} 张发票 · {{c.lines.length}} 项无票费用</small>
+          </span>
+          <span class="claim-values">
+            <span>申请金额 <b>{{money(c.requestedFen)}}</b></span>
+            <small v-if="c.state==='paid'">{{c.paidOn}} 到账 {{money(c.paidFen)}}
+              <b v-if="c.paidFen!==c.requestedFen"> · {{c.paidFen<c.requestedFen?'少':'多'}}到账 {{money(Math.abs(c.requestedFen-c.paidFen))}}</b>
+            </small>
+            <small v-else-if="c.submittedOn">{{c.submittedOn}} 提交</small>
+          </span>
+        </button>
+        <footer class="line">
+          <button class="link" @click="l.claimEditor={original:c}"><Glyph name="edit"/>编辑</button>
+          <button v-if="c.invoiceIds.length" class="link" @click="exportId=c.id"><Glyph name="export"/>导出发票</button>
+          <button class="link" @click="l.showClaim(c.id)">查看统计<Glyph name="right"/></button>
+        </footer>
+      </article>
+    </div>
+  </template>
+  <InvoiceExportSheet v-if="exporting" :ids="exporting.invoiceIds" :filename="'报销单-'+exporting.name"
+    :description="exporting.name+' · 全部 '+exporting.invoiceIds.length+' 张发票'" @close="exportId=''"/>
 </template>

@@ -7,7 +7,9 @@
   .trip-claims {
     display:grid; gap:8px;
     .link { justify-content:space-between; padding:0; }
-    .link span { overflow:hidden; text-overflow:ellipsis; margin-right:auto; }
+    .link span:first-of-type { overflow:hidden; text-overflow:ellipsis; margin-right:auto; }
+    .link .tag { flex:none; }
+    .link b { color:var(--ink); }
     >button:last-child { color:var(--primary); background:var(--tint); border-color:transparent; }
   }
   .claim-editor {

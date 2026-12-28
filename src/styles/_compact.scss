@@ -1,4 +1,16 @@
 @mixin layout {
+  @container ledger (min-width: 761px) and (max-width: 1110px) {
+    .ledger-invoice-host .ledger .appbar {
+      gap:14px;
+      nav { gap:4px; flex:none; }
+      nav button { padding-inline:7px; }
+      nav .li-glyph { display:none; }
+      .actions { flex:none; }
+    }
+  }
+  @container ledger (min-width: 761px) and (max-width: 860px) {
+    .ledger-invoice-host .ledger .appbar .actions button { padding-inline:9px; }
+  }
   @container ledger (max-width: 920px) {
     .ledger-invoice-host .ledger {
       --pad: 17px; --gap: 14px;
@@ -25,9 +37,9 @@
       .appbar .attach { color: var(--primary); background: var(--tint); border: none; padding: 7px 10px; min-height: 34px; font-size: 13px; }
       .appbar nav {
         position: absolute; bottom: 0; inset-inline: 0; padding-bottom: env(safe-area-inset-bottom,0px); z-index: 3;
-        display: grid; grid-template-columns: repeat(5,1fr); background: var(--paper);
+        display: grid; gap:0; background: var(--paper);
         box-shadow: 0 -3px 12px #001e2905; border-top: 1px solid var(--line);
-        button { flex-direction: column; font-size: 12px; height: 62px; gap: 4px; padding: 0; }
+        button { flex-direction: column; font-size: min(12px,3.5cqw); height: 62px; gap: 4px; padding: 0; }
         button[aria-current]::after { display: none; }
         .li-glyph { width: 21px; height: 21px; }
         .add-mobile { display: flex; color: var(--primary); font-weight: 600; }

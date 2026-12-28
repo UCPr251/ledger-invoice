@@ -21,6 +21,7 @@ export async function mergeInvoicesToPdf(items: readonly PackedInvoice[]): Promi
     try {
       if (item.meta.mime === "application/pdf") {
         const src = await PDFDocument.load(item.bytes, { ignoreEncryption: true })
+        if (!src.getPageCount()) throw new Error("发票没有可合并的页面")
         const pages = await merged.copyPages(src, src.getPageIndices())
         for (const page of pages) merged.addPage(page)
         continue
@@ -55,6 +56,29 @@ export function zipRawFiles(items: readonly PackedInvoice[]): Uint8Array {
     files[`${String(i + 1).padStart(3,"0")}-${name}`] = item.bytes
   }
   return zipSync(files)
+}
+
+/** 按指定顺序收集原件。缺票或合并失败时不交付残缺的文件。 */
+export async function packageInvoices(
+  kind:"pdf"|"zip",
+  ids:readonly string[],
+  index:ReadonlyMap<string,PackedInvoice["meta"]>,
+  read:(meta:PackedInvoice["meta"])=>Promise<Uint8Array|null>,
+) {
+  if (!ids.length) throw new Error("没有可导出的发票")
+  const items:PackedInvoice[]=[]
+  for (const id of new Set(ids)) {
+    const meta=index.get(id)
+    if (!meta) throw new Error("发票索引不完整，请同步后重试")
+    const bytes=await read(meta)
+    if (!bytes?.length) throw new Error("缺少发票原件，请检查同步 · "+meta.fileName)
+    items.push({meta,bytes})
+  }
+  const count=items.length
+  if (kind==="zip") return {bytes:zipRawFiles(items),mime:"application/zip",count}
+  const {pdf,skipped}=await mergeInvoicesToPdf(items)
+  if (!pdf || skipped.length) throw new Error("无法合并，请改用 ZIP · "+skipped.join("、"))
+  return {bytes:pdf,mime:"application/pdf",count}
 }
 
 export const isAsset = (path:string) => path.startsWith("files/") || path.startsWith("attachments/")

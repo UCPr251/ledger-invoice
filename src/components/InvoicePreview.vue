@@ -5,9 +5,10 @@ import { invoiceBytes } from "@/services/invoice-flow.ts"
 import { openPdf } from "@/domain/invoices/pdf-text.ts"
 import { message, useLedger } from "@/app/ledger.ts"
 import Glyph from "./Glyph.vue"
+import InvoiceClaimLink from "./InvoiceClaimLink.vue"
 import Sheet from "./Sheet.vue"
 
-const { file, source, attachment } = defineProps<{ attachment?:boolean, source?: File, file: Pick<InvoiceMeta,"id"|"fileName"|"mime"> }>()
+const { file, source, attachment, registeredId } = defineProps<{ attachment?:boolean, registeredId?:string, source?: File, file: Pick<InvoiceMeta,"id"|"fileName"|"mime"> }>()
 const emit = defineEmits<{ close: [] }>()
 const l = useLedger()
 const canvas = ref<HTMLCanvasElement>()
@@ -66,6 +67,7 @@ onBeforeUnmount(() => {
 <template>
   <Sheet class="invoice-preview" :title="attachment ? '账单附件' : '发票原件'" @close="emit('close')">
     <small>{{ file.fileName }}</small>
+    <InvoiceClaimLink v-if="!attachment" :id="registeredId || file.id" @open="emit('close')"/>
     <p v-if="loading" role="status">正在加载文件…</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <div v-show="!loading && !error" class="preview-frame" :class="{zoom}">

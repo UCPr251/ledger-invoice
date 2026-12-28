@@ -32,7 +32,7 @@ import {
 import type { StoragePort } from "./port.ts"
 import { assertRelativeStoragePath } from "./paths.ts"
 import { validateBackup } from "./backup.ts"
-import { attachmentPath, tripsFrom, claimsFrom } from "../domain/bills/workflow.ts"
+import { attachmentPath, tripsFrom, claimsFrom, readClaims } from "../domain/bills/workflow.ts"
 import { isAsset, type BackupEntry } from "../domain/invoices/export-pack.ts"
 
 const SETTINGS_FILE = "settings.json"
@@ -307,6 +307,7 @@ export class LedgerRepository {
       delete linked.needsInvoice
       bills.push(linked)
     }
+    claimsFrom(claims,index)
     const undo: Array<() => Promise<void>> = []
     try {
       for (const {invoice,source} of assets) {
@@ -438,7 +439,7 @@ export class LedgerRepository {
     const issues = [...parsed.issues,...index.issues]
     let claims:Claim[] = []
     try {
-      if (parsed.value) claims = claimsFrom((parsed.value as {claims:unknown}).claims,index.value)
+      if (parsed.value) claims = readClaims((parsed.value as {claims:unknown}).claims,index.value)
     } catch (e) { issues.push({file:INVOICE_INDEX_FILE,reason:(e as Error).message}) }
     return {value:index.value,issues,claims}
   }
@@ -473,11 +474,13 @@ export class LedgerRepository {
     if (next) {
       const hasBills=next.lines.some(line=>line.kind==="expense" && line.billId)
       const checked=next.tripId || hasBills ? JSON.stringify([rows,claims]) : ""
+      const selected=new Set(next.invoiceIds)
+      const previous=new Set(old?.invoiceIds)
       for (const row of rows) {
-        if (next.invoiceIds.includes(row.id)) {
-          if (!old?.invoiceIds.includes(row.id) && row.reimbursed) throw new Error("已报销的发票不能再次申请")
+        if (selected.has(row.id)) {
+          if (!previous.has(row.id) && row.reimbursed) throw new Error("已报销的发票不能再次申请")
           row.reimbursed = next.state==="paid"
-        } else if (old?.invoiceIds.includes(row.id)) row.reimbursed = false
+        } else if (previous.has(row.id)) row.reimbursed = false
       }
       kept.unshift(next)
       if (checked) {
@@ -599,7 +602,13 @@ export class LedgerRepository {
         if (path.includes("/") && !path.endsWith("/index.json")) throw new Error("账本文件缺失 " + path)
         continue
       }
-      entries.push({ path, kind: "json", payload })
+      if (path===INVOICE_INDEX_FILE) {
+        // 导出与界面一致的快照，保留库中的原始文件，避免同步中断留下的旧状态进入备份。
+        const register=typeof payload==="string" ? JSON.parse(payload) : payload as {invoices:InvoiceIndexRow[],claims:Claim[]}
+        const invoices=register.invoices.map((row:InvoiceIndexRow)=>({...row}))
+        readClaims(register.claims,invoices)
+        entries.push({path,kind:"json",payload:{...register,invoices}})
+      } else entries.push({ path, kind: "json", payload })
     }
     return entries
   }

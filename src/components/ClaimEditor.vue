@@ -5,7 +5,7 @@ import type {Claim} from "@/domain/model.ts"
 import {localToday} from "@/domain/bills/dates.ts"
 import {lineInput,paidAllowance,parseLine,sumLines,tripDays,tripDefaults,type LineInput} from "@/domain/bills/allowance.ts"
 import {addFen,formatFen,parseYuanToFen} from "@/domain/money/money.ts"
-import {invoiceGroups,sumGroups} from "@/domain/invoices/register.ts"
+import {sumGroups} from "@/domain/invoices/register.ts"
 import type {InvoiceIndexRow} from "@/storage/normalize.ts"
 import LedgerSelect from "./LedgerSelect.vue"
 import Sheet from "./Sheet.vue"
@@ -13,26 +13,27 @@ import DateField from "./DateField.vue"
 import InvoicePreview from "./InvoicePreview.vue"
 import ClaimLines from "./ClaimLines.vue"
 
-const props=defineProps<{original?:Claim,tripId?:string,invoiceIds?:string[]}>()
+const props=defineProps<{original?:Claim,tripId?:string}>()
 const emit=defineEmits<{close:[]}>()
 const l=useLedger(), original=props.original
 const preview=ref<InvoiceIndexRow>(), error=ref(""), busy=ref(false), removing=ref(false)
 const query=ref(""), allTrips=ref(false), expanded=ref(false)
-const groups=computed(()=>invoiceGroups(l.bills,l.invoices,{from:"",to:""}))
-const options=computed(()=>groups.value.filter(g=>{
+const originalIds=new Set(original?.invoiceIds)
+const options=computed(()=>l.groups.filter(g=>{
   const id=g.invoice.id
-  return original?.invoiceIds.includes(id) || (!g.invoice.reimbursed && !l.claimMap.has(id))
+  return originalIds.has(id) || (!g.invoice.reimbursed && !l.claimMap.has(id))
 }))
 const draft=ref<Claim>(original ? {...original,invoiceIds:[...original.invoiceIds]} : {
   id:crypto.randomUUID(),name:"",state:"draft",tripId:"",invoiceIds:[],lines:[],
   requestedFen:0,paidFen:0,allowancePaidFen:0,recordIncome:false,paidOn:"",submittedOn:"",note:"",
 })
-const trip=computed(()=>l.trips.find(t=>t.id===draft.value.tripId))
+const trip=computed(()=>l.tripMap.get(draft.value.tripId))
 const lines=ref<LineInput[]>(original?.lines.map(lineInput) ?? [])
-const selected=computed(()=>options.value.filter(g=>draft.value.invoiceIds.includes(g.invoice.id)))
+const selectedIds=computed(()=>new Set(draft.value.invoiceIds))
+const selected=computed(()=>options.value.filter(g=>selectedIds.value.has(g.invoice.id)))
 const invoiceAmount=computed(()=>sumGroups(selected.value))
 const shown=computed(()=>options.value.filter(g=>{
-  if (trip.value && !allTrips.value && !draft.value.invoiceIds.includes(g.invoice.id) && !g.bills.some(b=>b.tripId===draft.value.tripId)) return false
+  if (trip.value && !allTrips.value && !selectedIds.value.has(g.invoice.id) && !g.bills.some(b=>b.tripId===draft.value.tripId)) return false
   return [g.invoice.fileName,g.invoice.invoiceNumber,...g.bills.map(b=>b.remark)].join(" ").includes(query.value.trim())
 }))
 const totals=computed(()=>{
@@ -50,8 +51,8 @@ function pickTrip(id:string) {
   const refill=!original && (!lastSeed || lastSeed===composition())
   c.tripId=id
   if (refill) {
-    const seed=trip.value ? tripDefaults(trip.value,l.allowance,l.claims,groups.value) : {invoices:[],lines:[]}
-    c.invoiceIds=props.invoiceIds ? [...props.invoiceIds] : seed.invoices.map(g=>g.invoice.id)
+    const seed=trip.value ? tripDefaults(trip.value,l.allowance,l.claimIndex.byTrip,l.pendingInvoices) : {invoices:[],lines:[]}
+    c.invoiceIds=seed.invoices.map(g=>g.invoice.id)
     lines.value=seed.lines.map(lineInput)
     lastSeed=composition()
     expanded.value=!c.invoiceIds.length && !trip.value
@@ -64,17 +65,12 @@ function pickTrip(id:string) {
   allTrips.value=false
   query.value=""
 }
-if (!original) {
-  const ids=new Set(props.invoiceIds)
-  const trips=new Set(groups.value.filter(g=>ids.has(g.invoice.id)).flatMap(g=>g.bills.map(b=>b.tripId)))
-  const commonTrip=l.features.trips && trips.size===1 ? [...trips][0] : ""
-  pickTrip(props.tripId || commonTrip || "")
-} else if (original.requestedFen!==totals.value?.requested) requested.value=formatFen(original.requestedFen)
+if (!original) pickTrip(props.tripId || "")
+else if (original.requestedFen!==totals.value?.requested) requested.value=formatFen(original.requestedFen)
 
-const existing=computed(()=>draft.value.tripId ? l.bills.filter(b=>b.type==="income" && b.tripId===draft.value.tripId &&
-  b.categoryId==="allowance" && b.claimId!==draft.value.id) : [])
+const existing=computed(()=>(l.claimBills.allowances.get(draft.value.tripId) ?? []).filter(b=>b.claimId!==draft.value.id))
 const repeatedRates=computed(()=>{
-  const names=new Set(l.claims.filter(c=>draft.value.tripId && c.tripId===draft.value.tripId && c.id!==draft.value.id)
+  const names=new Set((l.claimIndex.byTrip.get(draft.value.tripId) ?? []).filter(c=>c.id!==draft.value.id)
     .flatMap(c=>c.lines.filter(r=>r.kind==="allowance").map(r=>r.name)))
   return lines.value.some(row=>{
     if (row.kind!=="allowance") return false
@@ -126,6 +122,7 @@ async function save() {
     await l.repo.changeClaim(next,original)
     await l.refreshLocal()
     emit("close")
+    if (next && !original) l.showClaim(next.id)
     l.notify(next?.recordIncome ? "已记差补收入 "+money(next.allowancePaidFen) : next?"报销单已保存":"已删除报销单")
   } catch(e) {error.value=message(e)}
   finally {busy.value=false}
@@ -155,6 +152,7 @@ async function save() {
           <label v-if="totals?.allowance" class="field">实收差补（元）<input v-model="subsidy" inputmode="decimal" :placeholder="needSplit?'请核对填写':formatFen(totals.allowance)"></label>
         </template>
       </div>
+      <small v-if="draft.invoiceIds.length && (draft.state==='paid' || original?.state==='paid')" class="hint">保存后，所选 {{draft.invoiceIds.length}} 张发票将同步标为{{draft.state==='paid'?'已报销':'待报销'}}。</small>
       <div v-if="draft.state==='paid' && totals?.allowance" class="settlement stack">
         <small v-if="needSplit">实收、申请或费用合计有差额，请确认实收差补。未收到差补时填 0。</small>
         <p v-if="existing.length" class="warn">此行程已有 {{existing.length}} 笔差补收入，合计 {{money(existing.reduce((n,b)=>addFen(n,b.amountFen),0))}}。请避免重复入账。</p>

@@ -13,6 +13,7 @@ import Sheet from "./Sheet.vue"
 import Glyph from "./Glyph.vue"
 import IconMark from "./IconMark.vue"
 import BillSplitSheet from "./BillSplitSheet.vue"
+import InvoiceClaimLink from "./InvoiceClaimLink.vue"
 import InvoicePreview from "./InvoicePreview.vue"
 
 const props = defineProps<{ bill?: Bill, seed?: ImportInvoiceResult }>()
@@ -74,7 +75,7 @@ const error = ref(""), busy = ref(false), deleting = ref(false), splitting = ref
 const preview = ref(false)
 const file = computed(() => l.invoiceMap.get(invoiceId.value) || attached.value?.invoice)
 const draftStatus = ref<boolean>()
-const reimbursed = computed(() => draftStatus.value ?? l.invoiceMap.get(invoiceId.value)?.reimbursed ?? false)
+const reimbursed = computed(() => claim.value ? claim.value.state==="paid" : draftStatus.value ?? l.invoiceMap.get(invoiceId.value)?.reimbursed ?? false)
 const duplicates = computed(() => attached.value?.duplicateBills.filter(b => b.id !== id) || [])
 const conflict = computed(() => !!bill && !sameBill(bill,l.bills.find(item => item.id === id)))
 const quick = computed(() => {
@@ -151,7 +152,7 @@ async function save(rows?: Bill[]) {
     const dates = rows ? rows.map(row => row.date) : [next.date, ...(bill ? [bill.date] : [])]
     let feedback = rows ? "已保存 " + rows.length + " 笔账单" : target.value ? "已补票，未新增账单" : "账单已保存"
     try {
-      if (invoiceId.value && draftStatus.value !== undefined) {
+      if (!claim.value && invoiceId.value && draftStatus.value !== undefined) {
         await l.repo.setReimbursed([invoiceId.value], draftStatus.value)
       }
     } catch (e) {
@@ -259,7 +260,7 @@ async function remove() {
             <button :aria-pressed="reimbursed" :disabled="busy" @click="draftStatus = true">已报销</button>
           </div>
         </div>
-        <small v-if="claim && l.claiming">请在关联报销单中调整状态或解除关联。</small>
+        <InvoiceClaimLink v-if="claim" :id="invoiceId"/>
         <button v-if="!bill && !target" class="link" :disabled="busy" @click="splitting = true; error = ''">按明细拆开</button><small v-if="!bill && !target && attachments.length">普通附件将保存在首笔明细。</small>
       </div>
       <button v-else class="drop" :disabled="busy" @click="fileInput?.click()"><Glyph name="link"/>添加发票 <small>PDF、PNG、JPG</small></button>

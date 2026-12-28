@@ -1,15 +1,16 @@
-import { checkLinks, defaultAllowance } from "@/domain/bills/allowance.ts"
+import { indexClaims, indexClaimBills } from "@/domain/bills/workflow.ts"
+import { checkLinks, defaultAllowance, pendingByTrip } from "@/domain/bills/allowance.ts"
 import { computed, inject, markRaw, reactive, ref, shallowRef, type InjectionKey } from "vue"
 import { currentMonthKey, monthRange } from "@/domain/bills/dates.ts"
 import { defaults, type Features, type Trip, type Claim } from "@/domain/model.ts"
 import type { Bill, Category, CustomIcon, Rule, InvoiceDatePreference } from "@/domain/model.ts"
 import type { InvoiceIndexRow } from "@/storage/normalize.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
-import { newest, type Status } from "@/domain/invoices/register.ts"
+import { invoiceGroups, newest, type Status } from "@/domain/invoices/register.ts"
 import { formatFen } from "@/domain/money/money.ts"
 import { dropPendingInvoice, importInvoiceFile, type ImportInvoiceResult } from "@/services/invoice-flow.ts"
 
-export type Page = "month" | "bills" | "invoices" | "trips" | "manage"
+export type Page = "month" | "bills" | "invoices" | "trips" | "claims" | "manage"
 export type SaveFile = (bytes: Uint8Array, name: string, mime: string) => Promise<void>
 
 export function money(fen: number) {
@@ -26,7 +27,8 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   const period = ref({ from: "", to: "" })
   const features = shallowRef<Features>({...defaults})
   const allowance=shallowRef(defaultAllowance())
-  const claimEditor=shallowRef<{original?:Claim,tripId?:string,invoiceIds?:string[]}|null>(null)
+  const claimId=ref("")
+  const claimEditor=shallowRef<{original?:Claim,tripId?:string}|null>(null)
   const claims = shallowRef<Claim[]>([])
   const trips = shallowRef<Trip[]>([])
   const tripId = ref("")
@@ -36,6 +38,11 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   const icons = shallowRef<CustomIcon[]>([])
   const rules = shallowRef<Rule[]>([])
   const invoices = shallowRef<InvoiceIndexRow[]>([])
+  const claimIndex=computed(()=>indexClaims(claims.value))
+  const groups=computed(()=>invoiceGroups(bills.value,invoices.value,{from:"",to:""}))
+  const pendingInvoices=computed(()=>pendingByTrip(groups.value,claimIndex.value.byInvoice))
+  const claimBills=computed(()=>indexClaimBills(bills.value,claimIndex.value))
+  const tripMap=computed(()=>new Map(trips.value.map(t=>[t.id,t])))
   const budget = ref<number | null>(null)
   const invoiceDate = ref<InvoiceDatePreference>("actual")
   const error = ref("")
@@ -54,10 +61,17 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   }
 
   function navigate(target: Page, forMonth = false, filter: Status = "all", trip = "") {
+    claimId.value = ""
     tripId.value = trip
     period.value = forMonth ? monthRange(month.value) : { from: "", to: "" }
     status.value = filter
     page.value = target
+  }
+
+  function showClaim(id:string) {
+    if (!features.value.invoices || !features.value.claims) return
+    navigate("claims")
+    claimId.value=id
   }
 
   let snapshot: Bill[] | undefined
@@ -88,11 +102,15 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
       if ((!flags.trips && page.value==="trips") || (!flags.invoices && page.value==="invoices")) navigate("month")
       if (!flags.invoices && (batchFiles.value || editor.value?.seed)) close()
       checkLinks(index.claims,list.value,new Set(routes.map(t=>t.id)))
-      if (!flags.invoices || !flags.claims) claimEditor.value=null
+      if (!flags.invoices || !flags.claims) {
+        claimEditor.value=null
+        if (page.value==="claims") navigate("month")
+      }
       allowance.value=settings.value.allowance
       features.value = flags
       trips.value = routes
       claims.value = index.claims
+      if (claimId.value && !claimIndex.value.byId.has(claimId.value)) claimId.value=""
       categories.value = cats.value
       snapshot = list.value
       bills.value = list.value.slice().reverse().sort(newest)
@@ -118,7 +136,7 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   function edit(bill?: Bill) {
     close()
     if (bill?.claimId) {
-      const original=claims.value.find(c=>c.id===bill.claimId)
+      const original=claimIndex.value.byId.get(bill.claimId)
       if (original && features.value.invoices && features.value.claims) claimEditor.value={original}
       else notify("请启用报销单后修改这笔差补收入")
       return
@@ -164,12 +182,12 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   return reactive({
     repo: markRaw(repo), bookName: computed(bookName), page, month, period, status, bills, categories, rules, icons, invoices, budget, ready, error,
     editor, batchFiles, invoiceDate, importing, toast, notify, navigate, refresh, refreshLocal, close, edit, recognize, saved, download,
-    features, claims, trips, tripId, allowance, claimEditor,
-    expenseClaims: computed(()=>new Map(claims.value.flatMap(c=>c.lines.flatMap(row=>
-      row.kind==="expense" && row.billId ? [[row.billId,c] as const] : [])))),
+    features, claims, trips, tripId, allowance, claimEditor, showClaim, claimId,
+    claimIndex, claimBills, groups, pendingInvoices, tripMap,
+    expenseClaims:computed(()=>claimIndex.value.byExpense),
     matching: computed(()=>features.value.invoices && features.value.matching),
     claiming: computed(()=>features.value.invoices && features.value.claims),
-    claimMap: computed(()=>new Map(claims.value.flatMap(c=>c.invoiceIds.map(id=>[id,c] as const)))),
+    claimMap:computed(()=>claimIndex.value.byInvoice),
     tripOptions: computed(()=>Object.fromEntries(trips.value.map(t=>[t.id,t.name])) as Record<string,string>),
     categoryMap: computed(() => new Map(categories.value.map(item => [item.id, item]))),
     invoiceMap: computed(() => new Map(invoices.value.map(item => [item.id, item]))),

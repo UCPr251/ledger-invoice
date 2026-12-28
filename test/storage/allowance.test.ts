@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import {describe,it} from "node:test"
 import type {Bill,Claim,ClaimLine,Trip} from "../../src/domain/model.ts"
-import {checkSettings,defaultAllowance,lineAmount,lineInput,paidAllowance,parseHalfDays,parseLine,sumLines,tripDays,tripDefaults} from "../../src/domain/bills/allowance.ts"
-import {claimsFrom} from "../../src/domain/bills/workflow.ts"
+import {checkSettings,defaultAllowance,lineAmount,lineInput,paidAllowance,parseHalfDays,parseLine,sumLines,tripDays,tripDefaults,pendingByTrip} from "../../src/domain/bills/allowance.ts"
+import {claimsFrom,indexClaims} from "../../src/domain/bills/workflow.ts"
 import {invoiceGroups} from "../../src/domain/invoices/register.ts"
 import {zipLibrary,unzipLibrary} from "../../src/domain/invoices/export-pack.ts"
 import {BookLibrary} from "../../src/storage/books.ts"
@@ -61,11 +61,13 @@ describe("travel allowances and unreceipted expenses",()=>{
     const groups=invoiceGroups((await repo.loadBills()).value,register.value,{from:"",to:""})
     const rates=defaultAllowance()
     rates.rates.push({name:"交通",dailyFen:2000})
-    const seed=tripDefaults(trip,rates,register.claims,groups)
+    const {byTrip,byInvoice}=indexClaims(register.claims)
+    const pending=pendingByTrip(groups,byInvoice)
+    const seed=tripDefaults(trip,rates,byTrip,pending)
     assert.deepEqual(seed.invoices.map(g=>g.invoice.id),["available"])
     assert.equal(seed.lines.length,1)
     assert.equal(sumLines(seed.lines).total,8000)
-    assert.equal(sumLines(tripDefaults({...trip,id:"another"},rates,[prior],groups).lines).total,40000)
+    assert.equal(sumLines(tripDefaults({...trip,id:"another"},rates,byTrip,pending).lines).total,40000)
   })
 
   it("requires a breakdown for partial settlements and rejects invalid or empty lines",()=>{

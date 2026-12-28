@@ -55,10 +55,27 @@ export function sumLines(lines:readonly ClaimLine[]) {
   return totals
 }
 
-export function tripDefaults(trip:Trip, config:AllowanceSettings, claims:readonly Claim[], groups:readonly InvoiceGroup[]) {
-  const used=new Set(claims.flatMap(c=>c.invoiceIds))
-  const names=new Set(claims.filter(c=>c.tripId===trip.id).flatMap(c=>c.lines.filter(row=>row.kind==="allowance").map(row=>row.name)))
-  const invoices=groups.filter(g=>!g.invoice.reimbursed && !used.has(g.invoice.id) && g.bills.some(b=>b.tripId===trip.id && b.type==="expense"))
+/** 每组发票只走一遍。跨行程拆票可在任一所属行程申请，每次按整张票计。 */
+export function pendingByTrip(groups:readonly InvoiceGroup[], owners:ReadonlyMap<string,Claim>) {
+  const result=new Map<string,InvoiceGroup[]>()
+  for (const group of groups) {
+    if (group.invoice.reimbursed || owners.has(group.invoice.id)) continue
+    const seen=new Set<string>()
+    for (const bill of group.bills) {
+      if (!bill.tripId || bill.type!=="expense" || seen.has(bill.tripId)) continue
+      seen.add(bill.tripId)
+      const list=result.get(bill.tripId) ?? []
+      list.push(group)
+      result.set(bill.tripId,list)
+    }
+  }
+  return result
+}
+
+export function tripDefaults(trip:Trip, config:AllowanceSettings, byTrip:ReadonlyMap<string,Claim[]>, pending:ReadonlyMap<string,InvoiceGroup[]>) {
+  const claims=byTrip.get(trip.id) ?? []
+  const invoices=pending.get(trip.id) ?? []
+  const names=new Set(claims.flatMap(c=>c.lines.filter(row=>row.kind==="allowance").map(row=>row.name)))
   const lines:ClaimLine[]=config.rates.filter(rate=>!names.has(rate.name)).map(rate=>({
     kind:"allowance",name:rate.name,dailyFen:rate.dailyFen,halfDays:tripDays(trip)*2,note:"",
   }))

@@ -88,6 +88,36 @@ describe("book features and trip workflow",()=>{
     assert.equal((await repo.loadBills()).value.length,2)
   })
 
+  it("uses the claim as the authoritative status on read and refuses partial manual overrides",async()=>{
+    const port=new MemoryStorage(),repo=new LedgerRepository(port)
+    await repo.changeTrip(route)
+    await repo.saveInvoiceBatch([entry("a"),entry("b"),entry("c")])
+    const paid:Claim={...claim,state:"paid",paidOn:"2026-10-26",paidFen:4200}
+    await repo.changeClaim(paid)
+    const path="invoices/index.json"
+    const raw=await port.read(path) as {invoices:{id:string,reimbursed:boolean}[]}
+    raw.invoices.find(r=>r.id==="b")!.reimbursed=false
+    await port.write(path,raw)
+    const writes=port.writes.length
+    const entries=await repo.readLibraryEntries()
+    const saved=entries.find(e=>e.path===path)?.payload as typeof raw
+    assert.equal(saved.invoices.find(r=>r.id==="b")?.reimbursed,true)
+    assert.equal(((await port.read(path)) as typeof raw).invoices.find(r=>r.id==="b")?.reimbursed,false)
+    const current=await repo.loadInvoiceIndex()
+    assert.deepEqual(current.issues,[])
+    assert.deepEqual(current.value.filter(r=>r.reimbursed).map(r=>r.id).sort(),["a","b"])
+    await assert.rejects(repo.setReimbursed(["c","b"],false),/报销单/)
+    await assert.rejects(repo.changeClaim({...paid,id:"other"}),/已报销/)
+    assert.equal(port.writes.length,writes)
+    await repo.setReimbursed(["c"],true)
+    const stored=await port.read(path) as typeof raw
+    assert.ok(stored.invoices.every(r=>r.reimbursed))
+    await repo.changeClaim({...claim,state:"returned"},paid)
+    assert.deepEqual((await repo.loadInvoiceIndex()).value.filter(r=>r.reimbursed).map(r=>r.id),["c"])
+    await assert.rejects(repo.changeClaim({...claim,id:"duplicate",invoiceIds:["a","a"]}),/其他报销单/)
+    await assert.rejects(repo.setReimbursed(["a","c"],true),/报销单/)
+  })
+
   it("rejects stale or double matches and rolls back all new files on a failed write",async()=>{
     const port=new MemoryStorage(), repo=new LedgerRepository(port)
     await assert.rejects(repo.saveBill(bill),/行程/)

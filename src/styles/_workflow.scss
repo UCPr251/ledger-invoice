@@ -17,8 +17,7 @@
     &:enabled:hover {box-shadow:0 0 0 4px var(--tint);}
   }
   .work-tabs { width:fit-content; }
-  .trip-select, .claim-top .li-picker {width:min(100%,280px);}
-  .claim-top .li-picker {max-width:51%;}
+  .trip-select {width:min(100%,280px);}
   .work-cards {
     display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr)); gap:var(--gap);
     h2, small { overflow-wrap:anywhere; }

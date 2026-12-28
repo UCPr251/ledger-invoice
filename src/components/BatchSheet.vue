@@ -201,5 +201,5 @@ async function save() {
       </button>
     </template>
   </Sheet>
-  <InvoicePreview v-if="preview" :file="preview.invoice" :source="preview.source" @close="preview = undefined"/>
+  <InvoicePreview v-if="preview" :file="preview.invoice" :registered-id="preview.group.previous?.id" :source="preview.source" @close="preview = undefined"/>
 </template>

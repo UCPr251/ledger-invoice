@@ -30,8 +30,10 @@ export function tripsFrom(raw:unknown) {
   })
 }
 
-export function claimsFrom(raw:unknown, index:readonly {id:string,reimbursed:boolean}[]) {
-  const available = new Map(index.map(row=>[row.id,row.reimbursed]))
+type InvoiceStatus = {id:string,reimbursed:boolean}
+
+function parseClaims(raw:unknown, index:readonly InvoiceStatus[], check:(invoice:InvoiceStatus,c:Claim)=>void) {
+  const available = new Map(index.map(row=>[row.id,row]))
   const linked = new Set<string>()
   return records<Claim>(raw,"报销单",row=>{
     if (!Object.hasOwn(stages,row.state) || typeof row.tripId!=="string" || !Array.isArray(row.invoiceIds) ||
@@ -51,9 +53,10 @@ export function claimsFrom(raw:unknown, index:readonly {id:string,reimbursed:boo
     if (row.allowancePaidFen>Math.min(row.paidFen,allowance) || (row.state!=="paid" && (row.paidFen || row.paidOn || row.allowancePaidFen)) ||
         (row.recordIncome && !row.allowancePaidFen)) throw new Error("请核对实收差补金额")
     for (const id of row.invoiceIds) {
-      if (!available.has(id)) throw new Error("发票已移除或已关联其他报销单")
-      if (available.get(id) !== (row.state === "paid")) throw new Error("发票与报销单状态不一致")
+      const invoice=available.get(id)
+      if (!invoice) throw new Error("发票已移除或已关联其他报销单，同一张发票只能申请一次")
       available.delete(id)
+      check(invoice,row)
     }
     assertFen(row.requestedFen)
     assertFen(row.paidFen)
@@ -62,6 +65,55 @@ export function claimsFrom(raw:unknown, index:readonly {id:string,reimbursed:boo
     if (row.state === "paid" && (!validDate(row.paidOn) || row.paidOn < row.submittedOn || !row.paidFen)) {
       throw new Error("请核对到账日期和实际到账金额")
     }
+  })
+}
+
+/** 账本快照的反向索引。只保存引用，不额外持久化。 */
+export function indexClaims(claims:readonly Claim[]) {
+  const byId=new Map<string,Claim>()
+  const byInvoice=new Map<string,Claim>()
+  const byTrip=new Map<string,Claim[]>()
+  const byExpense=new Map<string,Claim>()
+  for (const c of claims) {
+    byId.set(c.id,c)
+    if (c.tripId) {
+      const list=byTrip.get(c.tripId) ?? []
+      list.push(c)
+      byTrip.set(c.tripId,list)
+    }
+    for (const id of c.invoiceIds) byInvoice.set(id,c)
+    for (const r of c.lines) if (r.kind==="expense" && r.billId) byExpense.set(r.billId,c)
+  }
+  return {byId,byTrip,byInvoice,byExpense}
+}
+
+export function indexClaimBills(bills:readonly Bill[], {byInvoice,byExpense}:ReturnType<typeof indexClaims>) {
+  const byClaim=new Map<string,Bill[]>()
+  const allowances=new Map<string,Bill[]>()
+  for (const bill of bills) {
+    if (bill.tripId && bill.type==="income" && bill.categoryId==="allowance") {
+      const entries=allowances.get(bill.tripId) ?? []
+      entries.push(bill)
+      allowances.set(bill.tripId,entries)
+    }
+    const owner=bill.invoiceId ? byInvoice.get(bill.invoiceId) : byExpense.get(bill.id)
+    if (!owner) continue
+    const list=byClaim.get(owner.id) ?? []
+    list.push(bill)
+    byClaim.set(owner.id,list)
+  }
+  return {byClaim,allowances}
+}
+
+/** 关联后以报销单为准。保留独立发票的手动状态，不在读盘时写回。 */
+export function readClaims(raw:unknown, index:InvoiceStatus[]) {
+  return parseClaims(raw,index,(invoice,c)=>{invoice.reimbursed=c.state==="paid"})
+}
+
+/** 保存和整库恢复时拒绝与报销单冲突的单票或批量状态修改。 */
+export function claimsFrom(raw:unknown, index:readonly InvoiceStatus[]) {
+  return parseClaims(raw,index,(invoice,c)=>{
+    if (invoice.reimbursed!==(c.state==="paid")) throw new Error("发票与报销单状态不一致，请在「"+c.name+"」中更新进度")
   })
 }
 
