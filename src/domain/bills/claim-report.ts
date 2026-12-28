@@ -40,7 +40,7 @@ function sectionOf(id:string,categories:ReadonlyMap<string,Category>) {
 /** 只统计本单所引用的整张票及无票项目，独立于行程、月份和发票页筛选。 */
 export function claimReport(claim:Claim,bills:readonly Bill[],categories:ReadonlyMap<string,Category>) {
   const receipts=new Map(claim.invoiceIds.map((id,i)=>[id,{number:i+1,amountFen:0,count:0}]))
-  const linked=new Map(claim.lines.flatMap(row=>row.kind==="expense" && row.billId ? [[row.billId,row] as const] : []))
+  const linked=new Map(claim.lines.flatMap(row=>row.kind==="expense" ? [[row.billId,row] as const] : []))
   const sections=new Map<string,Section>()
   const days=new Map<string,Day>()
   const lines=sumLines(claim.lines)
@@ -69,14 +69,14 @@ export function claimReport(claim:Claim,bills:readonly Bill[],categories:Readonl
   const rank=(s:Section)=>priority.includes(s.id) ? priority.indexOf(s.id) : priority.length
   const groups=[...sections.values()].sort((a,b)=>rank(a)-rank(b) || b.amountFen-a.amountFen)
   const daily=[...days.values()].sort((a,b)=>a.date.localeCompare(b.date))
-  const extras=claim.lines.filter(line=>line.kind==="allowance" || !line.billId)
+  const extras=claim.lines.filter(line=>line.kind!=="expense")
   const totalFen=addFen(invoiceFen,lines.total)
   const incomplete=[...receipts.values()].some(row=>!row.count)
   return {groups,daily,receipts,extras,invoiceFen,allowanceFen:lines.allowance,expenseFen:lines.expense,totalFen,incomplete}
 }
 
 export function lineFormula(row:Claim["lines"][number]) {
-  return row.kind==="allowance" ? formatFen(row.dailyFen)+" 元/天 × "+row.halfDays/2+" 天" : "无票垫付"
+  return row.kind==="allowance" ? formatFen(row.dailyFen)+" 元/天 × "+row.halfDays/2+" 天" : "一次性补贴"
 }
 
 /** 复制为制表符分列的纯文本，便于粘贴到报销表。 */

@@ -1,3 +1,4 @@
+import {draftProgress} from "../../src/domain/bills/workflow.ts"
 import assert from "node:assert/strict"
 import {describe,it} from "node:test"
 import {PDFDocument} from "pdf-lib"
@@ -16,29 +17,29 @@ const claim:Claim={id:"one",name:"跨月",state:"submitted",tripId:"t",invoiceId
   lines:[
     {kind:"allowance",name:"差补",halfDays:3,dailyFen:8000,note:"返程半天"},
     {kind:"expense",name:"停车",amountFen:900,note:"",billId:"p"},
-    {kind:"expense",name:"行李寄存",amountFen:600,note:"",billId:""},
+    {kind:"expense",name:"行李寄存",amountFen:600,note:"",billId:"luggage"},
   ],requestedFen:25000,submittedOn:"2026-12-03",paidOn:"",paidFen:0,allowancePaidFen:0,recordIncome:false,note:""}
 const categories=new Map(sampleCategories().map(c=>[c.id,c]))
 function bill(id:string,invoiceId:string,categoryId:string,amountFen:number,date="2026-12-01"):Bill {
   return {id,invoiceId,categoryId,categorySource:"manual",type:"expense",date,amountFen,remark:"起点 → 终点",tripId:trip.id}
 }
 const bills=[bill("end","a","taxi",2000),bill("start","a","metro",200,"2026-11-30"),
-  bill("train","b","rail",10000),bill("p","","parking",900),bill("irrelevant","c","hotel",90000)]
-const invoices=["a","b","c"].map(id=>({id,fileName:"同名.pdf",mime:"application/pdf",contentHash:id,invoiceNumber:id,reimbursed:false}))
+  bill("train","b","rail",10000),bill("p","","parking",900),bill("luggage","","parking",600),bill("irrelevant","c","hotel",90000)]
+const invoices=["a","b","c"].map(id=>({id,fileName:"同名.pdf",mime:"application/pdf",contentHash:id,invoiceNumber:id,progress:draftProgress()}))
 const invoiceMap=new Map(invoices.map(row=>[row.id,row]))
 
 describe("claim detail",()=>{
-  it("uses entire split invoices, attributed expenses and manual costs once, independently of the claim amount",()=>{
+  it("uses entire split invoices, attributed expenses and linked costs once, independently of the claim amount",()=>{
     const report=claimReport(claim,bills,categories)
     assert.equal(report.invoiceFen,12200)
     assert.equal(report.expenseFen,1500)
     assert.equal(report.allowanceFen,12000)
     assert.equal(report.totalFen,25700)
-    assert.deepEqual(report.groups.map(g=>[g.name,g.amountFen]),[["城际交通",10000],["市内交通",2200],["自驾用车",900]])
+    assert.deepEqual(report.groups.map(g=>[g.name,g.amountFen]),[["城际交通",10000],["市内交通",2200],["自驾用车",1500]])
     assert.match(breakdown(report.groups[1]),/打车 20.00.*地铁 2.00/)
     assert.deepEqual(report.receipts.get("a"),{number:1,count:2,amountFen:2200})
-    assert.deepEqual(report.daily.map(d=>[d.date,d.amountFen]),[["2026-11-30",200],["2026-12-01",12900]])
-    assert.equal(report.extras.length,2)
+    assert.deepEqual(report.daily.map(d=>[d.date,d.amountFen]),[["2026-11-30",200],["2026-12-01",13500]])
+    assert.equal(report.extras.length,1)
     assert.equal(report.incomplete,false)
     const text=claimText(claim,report,trip)
     assert.match(text,/2 天/)
@@ -67,8 +68,8 @@ describe("claim detail",()=>{
     assert.equal(index.byExpense.get("p"),claim)
     const manual={...bill("subsidy","","allowance",12000),type:"income" as const}
     const linked=indexClaimBills([...bills,manual],index)
-    assert.deepEqual(linked.byClaim.get("one"),bills.slice(0,4))
-    assert.deepEqual(linked.byClaim.get("two"),[bills[4]])
+    assert.deepEqual(linked.byClaim.get("one"),bills.slice(0,5))
+    assert.deepEqual(linked.byClaim.get("two"),[bills[5]])
     assert.deepEqual(linked.allowances.get("t"),[manual])
     const groups=invoiceGroups([...bills,{...bills[0],id:"other",tripId:"t2"}],invoices,{from:"",to:""})
     const pending=pendingByTrip(groups,new Map())

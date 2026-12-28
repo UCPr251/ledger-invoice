@@ -1,8 +1,9 @@
-import { indexClaims, indexClaimBills } from "@/domain/bills/workflow.ts"
-import { checkLinks, defaultAllowance, pendingByTrip } from "@/domain/bills/allowance.ts"
+import { accounting, metricBills } from "@/domain/bills/accounting.ts"
+import { indexClaimBills } from "@/domain/bills/workflow.ts"
+import { checkLinks, defaultAllowance, pendingByTrip, pendingExpenses } from "@/domain/bills/allowance.ts"
 import { computed, inject, markRaw, reactive, ref, shallowRef, type InjectionKey } from "vue"
 import { currentMonthKey, monthRange } from "@/domain/bills/dates.ts"
-import { defaults, type Features, type Trip, type Claim } from "@/domain/model.ts"
+import { defaults, type Basis, type Features, type Trip, type Claim } from "@/domain/model.ts"
 import type { Bill, Category, CustomIcon, Rule, InvoiceDatePreference } from "@/domain/model.ts"
 import type { InvoiceIndexRow } from "@/storage/normalize.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
@@ -28,7 +29,9 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   const features = shallowRef<Features>({...defaults})
   const allowance=shallowRef(defaultAllowance())
   const claimId=ref("")
-  const claimEditor=shallowRef<{original?:Claim,tripId?:string}|null>(null)
+  const peekClaimId=ref("")
+  const basis=ref<Basis>("cash")
+  const claimEditor=shallowRef<{original?:Claim,tripId?:string,invoiceIds?:string[]}|null>(null)
   const claims = shallowRef<Claim[]>([])
   const trips = shallowRef<Trip[]>([])
   const tripId = ref("")
@@ -38,7 +41,18 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   const icons = shallowRef<CustomIcon[]>([])
   const rules = shallowRef<Rule[]>([])
   const invoices = shallowRef<InvoiceIndexRow[]>([])
-  const claimIndex=computed(()=>indexClaims(claims.value))
+  const finance=shallowRef(accounting([],[],[]))
+  const claimIndex=computed(()=>finance.value.owners)
+  const visibleBills=computed(()=>basis.value==="cash" ? [...bills.value,...finance.value.refunds].sort(newest) : bills.value)
+  const pendingBare=computed(()=>pendingExpenses(bills.value,claimIndex.value.byExpense))
+  function measure(list:readonly Bill[], mode=basis.value) {
+    return metricBills(list,finance.value.recovered,mode)
+  }
+  async function setBasis(mode:Basis) {
+    if (mode===basis.value) return
+    try { await repo.saveSettings({basis:mode}); basis.value=mode }
+    catch(e) { notify(message(e)) }
+  }
   const groups=computed(()=>invoiceGroups(bills.value,invoices.value,{from:"",to:""}))
   const pendingInvoices=computed(()=>pendingByTrip(groups.value,claimIndex.value.byInvoice))
   const claimBills=computed(()=>indexClaimBills(bills.value,claimIndex.value))
@@ -70,6 +84,7 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
 
   function showClaim(id:string) {
     if (!features.value.invoices || !features.value.claims) return
+    if (editor.value) {peekClaimId.value=id; return}
     navigate("claims")
     claimId.value=id
   }
@@ -102,7 +117,10 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
       if ((!flags.trips && page.value==="trips") || (!flags.invoices && page.value==="invoices")) navigate("month")
       if (!flags.invoices && (batchFiles.value || editor.value?.seed)) close()
       checkLinks(index.claims,list.value,new Set(routes.map(t=>t.id)))
+      finance.value=accounting(list.value,index.value,index.claims)
+      basis.value=settings.value.basis
       if (!flags.invoices || !flags.claims) {
+        peekClaimId.value=""
         claimEditor.value=null
         if (page.value==="claims") navigate("month")
       }
@@ -129,12 +147,14 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   function close() {
     const seed = editor.value?.seed
     if (seed) dropPendingInvoice(repo, seed.invoice.id)
+    peekClaimId.value=""
     editor.value = null
     batchFiles.value = null
     claimEditor.value=null
   }
   function edit(bill?: Bill) {
     close()
+    if (bill?.refundOf) bill=bills.value.find(b=>b.id===bill?.refundOf)
     if (bill?.claimId) {
       const original=claimIndex.value.byId.get(bill.claimId)
       if (original && features.value.invoices && features.value.claims) claimEditor.value={original}
@@ -183,7 +203,8 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
     repo: markRaw(repo), bookName: computed(bookName), page, month, period, status, bills, categories, rules, icons, invoices, budget, ready, error,
     editor, batchFiles, invoiceDate, importing, toast, notify, navigate, refresh, refreshLocal, close, edit, recognize, saved, download,
     features, claims, trips, tripId, allowance, claimEditor, showClaim, claimId,
-    claimIndex, claimBills, groups, pendingInvoices, tripMap,
+    claimIndex, claimBills, groups, pendingInvoices, tripMap, pendingBare, peekClaimId,
+    finance, visibleBills, basis, measure, setBasis,
     expenseClaims:computed(()=>claimIndex.value.byExpense),
     matching: computed(()=>features.value.invoices && features.value.matching),
     claiming: computed(()=>features.value.invoices && features.value.claims),

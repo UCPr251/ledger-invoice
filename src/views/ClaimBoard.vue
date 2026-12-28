@@ -51,6 +51,7 @@ const outstanding=computed(()=>l.claims.filter(c=>c.state==="submitted").reduce(
           </span>
         </button>
         <footer class="line">
+          <button v-if="l.features.trips && c.tripId" class="link" @click="l.navigate('trips',false,'all',c.tripId)">查看行程</button>
           <button class="link" @click="l.claimEditor={original:c}"><Glyph name="edit"/>编辑</button>
           <button v-if="c.invoiceIds.length" class="link" @click="exportId=c.id"><Glyph name="export"/>导出发票</button>
           <button class="link" @click="l.showClaim(c.id)">查看统计<Glyph name="right"/></button>

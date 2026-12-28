@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {stages} from "@/domain/bills/workflow.ts"
 import { money, useLedger } from "@/app/ledger.ts"
 import type { Bill } from "@/domain/model.ts"
 import IconMark from "./IconMark.vue"
@@ -14,15 +15,14 @@ const l = useLedger()
     <span class="grow">
       <strong>{{ l.categoryMap.get(b.categoryId)?.name || '未分类' }}</strong>
       <small>{{ [fullDate ? b.date : dated ? b.date.slice(5) : '', l.features.trips && b.tripId ? l.tripOptions[b.tripId] : '', b.attachments?.length ? b.attachments.length+' 个附件' : '', b.remark].filter(Boolean).join(' · ') || (b.type === 'expense' ? '支出' : '收入') }}</small>
+      <small v-if="l.finance.recovered.has(b.id) && (l.basis==='personal' || l.finance.recovered.get(b.id)!==b.amountFen)">自付 {{money(b.amountFen-(l.finance.recovered.get(b.id) ?? 0))}}</small>
     </span>
-    <template v-if="l.features.invoices && b.invoiceId">
-      <span class="tag" :class="{ paid: l.invoiceMap.get(b.invoiceId)?.reimbursed }">
-        <Glyph name="invoices"/>{{ l.invoiceMap.get(b.invoiceId)?.reimbursed ? '已报销' : '待报销' }}
-      </span>
-    </template>
-    <span v-else-if="l.claiming && b.claimId" class="tag paid">已到账</span>
-    <span v-else-if="l.claiming && l.expenseClaims.has(b.id)" class="tag" :class="{paid:l.expenseClaims.get(b.id)?.state==='paid'}">{{l.expenseClaims.get(b.id)?.state==='paid'?'已报销':'无票报销'}}</span>
-    <span v-else-if="l.matching && b.needsInvoice" class="tag">待补票</span>
+    <span v-if="l.matching && b.needsInvoice" class="tag">待补票</span>
+    <span v-else-if="l.features.invoices && l.finance.progress.has(b.id)" class="tag" :class="{paid:l.finance.progress.get(b.id)?.state==='paid'}">
+      <Glyph v-if="b.invoiceId" name="invoices"/>{{stages[l.finance.progress.get(b.id)!.state]}}
+    </span>
+    <span v-else-if="l.features.invoices && b.invoiceId" class="tag"><Glyph name="invoices"/>不报销</span>
+    <span v-else-if="l.features.invoices && (b.claimId || b.refundOf)" class="tag paid">已到账</span>
     <strong class="amount" :class="{ income: b.type === 'income' }">{{ b.type === 'income' ? '+' : '−' }}{{ money(b.amountFen) }}</strong>
     <Glyph name="right"/>
   </button>

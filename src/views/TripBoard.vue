@@ -5,6 +5,7 @@ import {stages} from "@/domain/bills/workflow.ts"
 import {localToday} from "@/domain/bills/dates.ts"
 import {addFen} from "@/domain/money/money.ts"
 import {tripDefaults,tripDays,sumLines} from "@/domain/bills/allowance.ts"
+import {expenseTotal} from "@/domain/bills/accounting.ts"
 import {sumGroups} from "@/domain/invoices/register.ts"
 import type {Trip} from "@/domain/model.ts"
 import Sheet from "@/components/Sheet.vue"
@@ -20,22 +21,22 @@ const previews=computed(()=>{
     const {invoices,lines}=tripDefaults(t,l.allowance,l.claimIndex.byTrip,l.pendingInvoices)
     const allowance=sumLines(lines).allowance
     const claims=l.claimIndex.byTrip.get(t.id) ?? []
-    return [t.id,{allowance,total:addFen(sumGroups(invoices),allowance),claims}]
+    return [t.id,{allowance,total:addFen(addFen(sumGroups(invoices),allowance),expenseTotal(l.pendingBare.get(t.id) ?? [])),claims}]
   }))
 })
 const totals=computed(()=>{
   const stats=new Map(l.trips.map(t=>[t.id,{trip:t,count:0,expense:0,income:0,missing:0,files:new Set<string>()}]))
-  for (const b of l.bills) {
+  for (const b of l.visibleBills) {
     const row=stats.get(b.tripId || "")
     if (!row) continue
     row.count++
-    row[b.type]=addFen(row[b.type],b.amountFen)
+    row[b.type]=addFen(row[b.type],b.amountFen-(l.basis==="personal" ? l.finance.recovered.get(b.id) ?? 0 : 0))
     if (b.invoiceId) row.files.add(b.invoiceId)
     else if (b.needsInvoice) row.missing++
   }
   return [...stats.values()].sort((a,b)=>b.trip.from.localeCompare(a.trip.from))
 })
-const rows=computed(()=>totals.value.filter(r=>(r.trip.name+" "+r.trip.note).includes(search.value.trim())))
+const rows=computed(()=>totals.value.filter(r=>(!l.tripId || r.trip.id===l.tripId) && (r.trip.name+" "+r.trip.note).includes(search.value.trim())))
 function edit(trip?:Trip) {
   error.value=""
   deleting.value=false
@@ -57,7 +58,8 @@ async function save() {
 </script>
 <template>
   <div class="line"><h1>出差行程</h1><button class="primary" @click="edit()"><Glyph name="plus"/>新建行程</button></div>
-  <label v-if="l.trips.length" class="search route-search"><Glyph name="search"/><input v-model="search" type="search" placeholder="搜索行程或项目" aria-label="搜索行程"></label>
+  <button v-if="l.tripId" class="link" @click="l.tripId='';search=''"><Glyph name="left"/>全部行程</button>
+  <label v-else-if="l.trips.length" class="search route-search"><Glyph name="search"/><input v-model="search" type="search" placeholder="搜索行程或项目" aria-label="搜索行程"></label>
   <div v-if="!rows.length" class="card empty"><Glyph name="trips"/>{{ search ? '没有符合条件的行程' : '创建行程后，记账或批量挂票时可把费用归入同一次出差。' }}</div>
   <div class="work-cards">
     <article v-for="r in rows" :key="r.trip.id" class="card stack">
@@ -66,7 +68,7 @@ async function save() {
       </header>
       <small v-if="r.trip.note">{{ r.trip.note }}</small>
       <div class="work-figures">
-        <div>支出<b>{{ money(r.expense) }}</b></div><div>收入<b class="income">{{ money(r.income) }}</b></div>
+        <div>{{l.basis==='personal'?'个人支出':'支出'}}<b>{{ money(r.expense) }}</b></div><div>收入<b class="income">{{ money(r.income) }}</b></div>
         <template v-if="l.claiming && (previews[r.trip.id].total || !previews[r.trip.id].claims.length)">
           <div>待申请差补<b>{{money(previews[r.trip.id].allowance)}}</b></div>
           <div>预计报销含差补<b>{{money(previews[r.trip.id].total)}}</b></div>

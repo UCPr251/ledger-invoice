@@ -4,12 +4,12 @@ import {money,useLedger} from "@/app/ledger.ts"
 import {stages} from "@/domain/bills/workflow.ts"
 import Glyph from "./Glyph.vue"
 
-const props=defineProps<{id:string}>()
+const props=defineProps<{id:string,bare?:boolean}>()
 const emit=defineEmits<{open:[]}>()
 const l=useLedger()
-const claim=computed(()=>l.claiming ? l.claimMap.get(props.id) : undefined)
+const claim=computed(()=>l.claiming ? (props.bare ? l.expenseClaims : l.claimMap).get(props.id) : undefined)
 // 有未保存的账单或报销单时保留草稿，直接在原处展示关联信息。
-const canOpen=computed(()=>!l.editor && !l.batchFiles && !l.claimEditor && l.claimId!==claim.value?.id)
+const canOpen=computed(()=>!l.peekClaimId && !l.batchFiles && !l.claimEditor && (!!l.editor || l.claimId!==claim.value?.id))
 function open() {
   if (!canOpen.value || !claim.value) return
   l.showClaim(claim.value.id)

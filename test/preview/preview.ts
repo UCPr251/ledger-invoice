@@ -35,6 +35,6 @@ if (!params.has("empty")) {
     await repo.saveBill({id: String(i), categoryId, categorySource: "manual", amountFen, remark,
       date: currentMonthKey() + "-" + String(day).padStart(2, "0"), type: categoryId === "wage" ? "income" : "expense", invoiceId })
   }
-  await repo.setReimbursed(["inv1","inv4"], true)
+  await repo.setProgress(["inv1","inv4"], {state:"paid",submittedOn:currentMonthKey()+"-12",paidOn:currentMonthKey()+"-18",paidFen:null,note:""})
 }
 mountLedger(document.querySelector("#preview")!, { mobile: params.has("mobile"), library })

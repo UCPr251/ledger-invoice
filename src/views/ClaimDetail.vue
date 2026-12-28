@@ -12,10 +12,11 @@ import IconMark from "@/components/IconMark.vue"
 import InvoicePreview from "@/components/InvoicePreview.vue"
 import Sheet from "@/components/Sheet.vue"
 
-const props=defineProps<{claim:Claim}>()
+const props=defineProps<{claim:Claim,readOnly?:boolean}>()
 defineEmits<{export:[]}>()
 const l=useLedger()
 const report=computed(()=>claimReport(props.claim,l.claimBills.byClaim.get(props.claim.id) ?? [],l.categoryMap))
+const tripOpen=ref(false)
 const trip=computed(()=>l.features.trips ? l.tripMap.get(props.claim.tripId) : undefined)
 const duplicate=computed(()=>props.claim.recordIncome && props.claim.tripId
   ? l.claimBills.allowances.get(props.claim.tripId)?.find(b=>!b.claimId && b.amountFen===props.claim.allowancePaidFen)
@@ -33,7 +34,7 @@ async function copy() {
 }
 </script>
 <template>
-  <div class="line claim-tools">
+  <div v-if="!readOnly" class="line claim-tools">
     <button class="link" @click="l.navigate('claims')"><Glyph name="left"/>全部报销单</button>
     <div class="actions">
       <button @click="l.claimEditor={original:claim}"><Glyph name="edit"/>编辑</button>
@@ -45,7 +46,7 @@ async function copy() {
       <div class="claim-identity">
         <div class="line"><h1>{{claim.name}}</h1><span>{{stages[claim.state]}}</span></div>
         <div v-if="trip" class="claim-dates">
-          <span v-if="!claim.name.includes(trip.name)">{{trip.name}}</span>
+          <button class="link trip-jump" @click="readOnly?tripOpen=true:l.navigate('trips',false,'all',trip.id)"><Glyph name="trips"/>{{trip.name}}<Glyph name="right"/></button>
           <span><Glyph name="calendar"/>{{trip.from}} 至 {{trip.to}} · {{tripDays(trip)}} 天</span>
           <span v-if="trip.note">{{trip.note}}</span>
         </div>
@@ -54,22 +55,23 @@ async function copy() {
       </div>
       <div class="claim-parts">
         <div><span>发票 · {{claim.invoiceIds.length}} 张</span><strong>{{money(report.invoiceFen)}}</strong></div>
-        <div><span>差补</span><strong>{{money(report.allowanceFen)}}</strong></div>
-        <div><span>其他无票</span><strong>{{money(report.expenseFen)}}</strong></div>
+        <div><span>补贴</span><strong>{{money(report.allowanceFen)}}</strong></div>
+        <div><span>无票支出</span><strong>{{money(report.expenseFen)}}</strong></div>
       </div>
       <div v-if="claim.submittedOn || claim.note" class="claim-settled">
         <span v-if="claim.submittedOn">{{claim.submittedOn}} 提交</span>
         <template v-if="claim.state==='paid'">
           <span>{{claim.paidOn}} 到账 <b>{{money(claim.paidFen)}}</b></span>
           <span v-if="difference">{{difference>0?'多':'少'}}到账 {{money(Math.abs(difference))}}</span>
-          <span v-if="report.allowanceFen">实收差补 {{money(claim.allowancePaidFen)}}{{claim.recordIncome?' · 已记收入':''}}</span>
+          <span v-if="report.invoiceFen || report.expenseFen">已收回垫款 {{money(claim.paidFen-claim.allowancePaidFen)}}</span>
+          <span v-if="report.allowanceFen">实收补贴 {{money(claim.allowancePaidFen)}}{{claim.recordIncome?' · 已记收入':''}}</span>
         </template>
         <p v-if="claim.note">{{claim.note}}</p>
       </div>
     </header>
 
-    <div v-if="duplicate" class="warn claim-duplicate">
-      <span>同一行程在 {{duplicate.date}} 还有一笔手记差补 {{money(duplicate.amountFen)}}，与本单自动收入金额相同。如为同一笔，可编辑报销单，取消勾选「本次将实收差补记为收入」。</span>
+    <div v-if="duplicate && !readOnly" class="warn claim-duplicate">
+      <span>同一行程在 {{duplicate.date}} 还有一笔手记差补 {{money(duplicate.amountFen)}}，与本单自动收入金额相同。如为同一笔，可编辑报销单，取消勾选「本次将实收补贴记为收入」。</span>
       <button @click="l.claimEditor={original:claim}">核对差补</button>
     </div>
     <section class="card claim-summary">
@@ -107,6 +109,7 @@ async function copy() {
           <div v-for="item in day.items" :key="item.bill.id" class="day-item">
             <div class="grow">
               <b>{{item.name}}</b>
+              <small v-if="claim.state==='paid'">回款 {{money(l.finance.recovered.get(item.bill.id) ?? 0)}} · 自付 {{money(item.bill.amountFen-(l.finance.recovered.get(item.bill.id) ?? 0))}}</small>
               <small v-if="item.note">{{item.note}}</small>
             </div>
             <strong>{{money(item.bill.amountFen)}}</strong>
@@ -120,13 +123,19 @@ async function copy() {
       <template v-else>
         <button v-for="([id,row]) in report.receipts" :key="id" class="claim-file" @click="preview=l.invoiceMap.get(id)">
           <span>#{{row.number}}</span>
-          <span class="grow">{{l.invoiceMap.get(id)?.fileName}}<small>{{row.count}} 笔 · {{l.invoiceMap.get(id)?.reimbursed?'已报销':'待报销'}}</small></span>
+          <span class="grow">{{l.invoiceMap.get(id)?.fileName}}<small>{{row.count}} 笔 · {{stages[claim.state]}}</small></span>
           <strong>{{money(row.amountFen)}}</strong><Glyph name="right"/>
         </button>
       </template>
     </section>
   </article>
   <InvoicePreview v-if="preview" :file="preview" @close="preview=undefined"/>
+  <Sheet v-if="tripOpen && trip" title="关联行程" @close="tripOpen=false">
+    <h2>{{trip.name}}</h2><p>{{trip.from}} 至 {{trip.to}} · {{tripDays(trip)}} 天</p>
+    <p v-if="trip.note">{{trip.note}}</p>
+    <small>关联报销单</small>
+    <div v-for="c in l.claimIndex.byTrip.get(trip.id)" :key="c.id" class="line">{{c.name}}<b>{{stages[c.state]}}</b></div>
+  </Sheet>
   <Sheet v-if="copyFallback" title="复制填报数据" @close="copyFallback=''">
     <small>当前环境无法直接复制，请选中下方文本后复制。</small>
     <textarea :value="copyFallback" readonly rows="12" aria-label="填报数据" @focus="($event.target as HTMLTextAreaElement).select()"/>

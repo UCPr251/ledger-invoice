@@ -9,7 +9,6 @@
     .li-glyph { color: var(--muted); width: 15px; height: 15px; transition: transform .14s; }
     &:hover, &[aria-expanded=true] { border-color: var(--primary); }
     &[aria-expanded=true] {
-      box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%,transparent);
       .li-glyph { color: var(--primary); transform: rotate(180deg); }
     }
   }

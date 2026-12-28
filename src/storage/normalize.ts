@@ -1,9 +1,11 @@
+import { checkProgress } from "../domain/bills/workflow.ts"
+import { refundPrefix } from "../domain/bills/accounting.ts"
 import { checkSettings, defaultAllowance, incomePrefix } from "../domain/bills/allowance.ts"
 // 读入时补默认值；账单 type 非法或金额不是非负整数分时丢掉该条并记下原因，不让整份文件失败
 
 import { defaults } from "../domain/model.ts"
 import type {
-  Bill,
+  Bill, Progress,
   Attachment,
   Category,
   CategorySource,
@@ -21,11 +23,13 @@ interface ListRead<T> {
 }
 
 export function normalizeSettings(raw: unknown, file: string): { value: Settings, issues: ReadIssue[] } {
-  const value: Settings = { budgetFen: null, invoiceDate: "actual", allowance:defaultAllowance() }
+  const value: Settings = { basis:"cash", budgetFen: null, invoiceDate: "actual", allowance:defaultAllowance() }
   if (raw == null) return { value, issues: [] }
   if (!isRecord(raw)) {
     return { value, issues: [{ file, reason: "设置不是对象" }] }
   }
+  if (raw.basis!=="cash" && raw.basis!=="personal") return {value,issues:[{file,reason:"收支统计方式无效"}]}
+  value.basis=raw.basis
   try { value.allowance=checkSettings(raw.allowance) }
   catch (e) { return {value,issues:[{file,reason:(e as Error).message}]} }
   if ("features" in raw) {
@@ -81,7 +85,7 @@ export function normalizeMonths(raw: unknown, file: string): { value: string[], 
 
 export interface InvoiceIndexRow {
   id: string
-  reimbursed: boolean
+  progress: Progress|null
   contentHash: string
   invoiceNumber: string
   fileName: string
@@ -111,12 +115,11 @@ export function normalizeInvoiceIndex(
       continue
     }
     seen.add(id)
-    if ("reimbursed" in item && typeof item.reimbursed !== "boolean") {
-      list.issues.push({file,reason:"发票报销状态无效"})
-    }
+    const progress=item.progress as Progress|null
+    try { if (progress!==null) checkProgress(progress) }
+    catch { list.issues.push({file,reason:"发票报销状态无效"}); continue }
     value.push({
-      id,
-      reimbursed: item.reimbursed === true,
+      id, progress,
       contentHash: text(item, "contentHash"),
       invoiceNumber: text(item, "invoiceNumber"),
       fileName: text(item, "fileName"),
@@ -204,8 +207,8 @@ function billFrom(raw: unknown, file: string, issues: ReadIssue[]): Bill | null 
     issues.push({ file, reason: "账单不是对象" })
     return null
   }
-  if (text(raw,"id").startsWith(incomePrefix) || "claimId" in raw) {
-    issues.push({file,reason:"自动差补收入不能重复存为普通账单"})
+  if (text(raw,"id").startsWith(incomePrefix) || text(raw,"id").startsWith(refundPrefix) || "refundOf" in raw || "claimId" in raw) {
+    issues.push({file,reason:"自动生成的收入不能重复存为普通账单"})
     return null
   }
   if (raw.type !== "income" && raw.type !== "expense") {
@@ -220,6 +223,14 @@ function billFrom(raw: unknown, file: string, issues: ReadIssue[]): Bill | null 
       return null
     }
     amountFen = amount
+  }
+  const progress=raw.progress as Progress|undefined
+  if (progress!==undefined) {
+    try {
+      checkProgress(progress)
+      if (raw.invoiceId || raw.type!=="expense" || (progress.paidFen ?? 0)>amountFen || (raw.needsInvoice && progress.state!=="draft"))
+        throw new Error("账单报销信息与支出不符")
+    } catch (e) { issues.push({file,reason:(e as Error).message}); return null }
   }
   const attachments: Attachment[] = []
   if (raw.attachments !== undefined) {
@@ -243,6 +254,7 @@ function billFrom(raw: unknown, file: string, issues: ReadIssue[]): Bill | null 
     categoryId: text(raw, "categoryId"),
     remark: text(raw, "remark"),
     invoiceId:text(raw,"invoiceId"),
+    ...(progress ? {progress} : {}),
     ...(text(raw,"tripId") ? {tripId:text(raw,"tripId")} : {}),
     ...(!raw.invoiceId && raw.needsInvoice === true ? {needsInvoice:true} : {}),
     ...(attachments.length ? {attachments} : {}),

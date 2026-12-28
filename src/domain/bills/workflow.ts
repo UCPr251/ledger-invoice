@@ -1,10 +1,10 @@
 import { sumLines } from "./allowance.ts"
-import type { Attachment, Bill, Claim, Trip } from "../model.ts"
+import type { Attachment, Bill, Claim, Trip, Progress } from "../model.ts"
 import { assertFen } from "../money/money.ts"
 
 export const stages = {draft:"待提交",submitted:"已提交",returned:"已退回",paid:"已到账"} as const
 
-function validDate(date:string) {
+export function validDate(date:string) {
   const time = Date.parse(date + "T00:00:00Z")
   return /^\d{4}-\d\d-\d\d$/.test(date) && Number.isFinite(time) && new Date(time).toISOString().startsWith(date)
 }
@@ -30,9 +30,30 @@ export function tripsFrom(raw:unknown) {
   })
 }
 
-type InvoiceStatus = {id:string,reimbursed:boolean}
+export function draftProgress():Progress {
+  return {state:"draft",submittedOn:"",paidOn:"",paidFen:null,note:""}
+}
 
-function parseClaims(raw:unknown, index:readonly InvoiceStatus[], check:(invoice:InvoiceStatus,c:Claim)=>void) {
+export function checkProgress(p:Progress, claim=false) {
+  if (!p || !Object.hasOwn(stages,p.state) || typeof p.note!=="string" ||
+      typeof p.submittedOn!=="string" || typeof p.paidOn!=="string") throw new Error("报销进度不完整")
+  if (p.state==="draft" ? p.submittedOn : !validDate(p.submittedOn)) throw new Error("请核对提交日期")
+  if (p.paidFen!==null) assertFen(p.paidFen)
+  if (p.state==="paid") {
+    if (!validDate(p.paidOn) || p.paidOn<p.submittedOn || p.paidFen===0) throw new Error("请核对到账日期和实际到账金额")
+  } else if (p.paidOn || p.paidFen || p.allocations) throw new Error("未到账时不能登记回款")
+  if (p.allocations) {
+    if (!claim || !Array.isArray(p.allocations)) throw new Error("到账明细格式错误")
+    const ids=new Set<string>()
+    for (const a of p.allocations) {
+      if (!a?.billId || ids.has(a.billId)) throw new Error("到账明细重复或缺少账单")
+      assertFen(a.amountFen)
+      ids.add(a.billId)
+    }
+  }
+}
+
+export function claimsFrom(raw:unknown,index:readonly {id:string,progress:Progress|null}[]) {
   const available = new Map(index.map(row=>[row.id,row]))
   const linked = new Set<string>()
   return records<Claim>(raw,"报销单",row=>{
@@ -41,12 +62,10 @@ function parseClaims(raw:unknown, index:readonly InvoiceStatus[], check:(invoice
     if (!row.invoiceIds.length && !row.lines.length) throw new Error("请选择发票或添加无票费用")
     for (const item of row.lines) {
       if (typeof item?.name!=="string" || !item.name.trim() || typeof item.note!=="string") throw new Error("请填写无票费用名称")
-      if (item.kind==="allowance") continue
-      if (item.kind!=="expense" || typeof item.billId!=="string") throw new Error("无票费用类型错误")
-      if (item.billId) {
-        if (linked.has(item.billId)) throw new Error("同一笔支出不能重复报销")
-        linked.add(item.billId)
-      }
+      if (item.kind==="allowance" || item.kind==="bonus") continue
+      if (item.kind!=="expense" || typeof item.billId!=="string" || !item.billId) throw new Error("无票费用类型错误")
+      if (linked.has(item.billId)) throw new Error("同一笔支出不能重复报销")
+      linked.add(item.billId)
     }
     const {allowance}=sumLines(row.lines)
     assertFen(row.allowancePaidFen)
@@ -56,15 +75,12 @@ function parseClaims(raw:unknown, index:readonly InvoiceStatus[], check:(invoice
       const invoice=available.get(id)
       if (!invoice) throw new Error("发票已移除或已关联其他报销单，同一张发票只能申请一次")
       available.delete(id)
-      check(invoice,row)
+      if (invoice.progress?.state==="paid") throw new Error("独立到账的发票不可重复报销")
     }
     assertFen(row.requestedFen)
     assertFen(row.paidFen)
     if (!row.requestedFen) throw new Error("请填写申请金额")
-    if (row.state !== "draft" && !validDate(row.submittedOn)) throw new Error("请填写提交日期")
-    if (row.state === "paid" && (!validDate(row.paidOn) || row.paidOn < row.submittedOn || !row.paidFen)) {
-      throw new Error("请核对到账日期和实际到账金额")
-    }
+    checkProgress(row,true)
   })
 }
 
@@ -82,7 +98,7 @@ export function indexClaims(claims:readonly Claim[]) {
       byTrip.set(c.tripId,list)
     }
     for (const id of c.invoiceIds) byInvoice.set(id,c)
-    for (const r of c.lines) if (r.kind==="expense" && r.billId) byExpense.set(r.billId,c)
+    for (const r of c.lines) if (r.kind==="expense") byExpense.set(r.billId,c)
   }
   return {byId,byTrip,byInvoice,byExpense}
 }
@@ -103,18 +119,6 @@ export function indexClaimBills(bills:readonly Bill[], {byInvoice,byExpense}:Ret
     byClaim.set(owner.id,list)
   }
   return {byClaim,allowances}
-}
-
-/** 关联后以报销单为准。保留独立发票的手动状态，不在读盘时写回。 */
-export function readClaims(raw:unknown, index:InvoiceStatus[]) {
-  return parseClaims(raw,index,(invoice,c)=>{invoice.reimbursed=c.state==="paid"})
-}
-
-/** 保存和整库恢复时拒绝与报销单冲突的单票或批量状态修改。 */
-export function claimsFrom(raw:unknown, index:readonly InvoiceStatus[]) {
-  return parseClaims(raw,index,(invoice,c)=>{
-    if (invoice.reimbursed!==(c.state==="paid")) throw new Error("发票与报销单状态不一致，请在「"+c.name+"」中更新进度")
-  })
 }
 
 export function attachmentPath(id:string) {

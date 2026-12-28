@@ -1,7 +1,8 @@
+import { accounting, metricBills, refundPrefix } from "../domain/bills/accounting.ts"
 import { checkLinks, checkSettings, claimIncome, defaultAllowance, incomePrefix } from "../domain/bills/allowance.ts"
 import type {
   Bill,
-  Attachment, Trip, Claim,
+  Attachment, Trip, Claim, Progress,
   Category,
   CustomIcon,
   InvoiceMeta,
@@ -32,7 +33,7 @@ import {
 import type { StoragePort } from "./port.ts"
 import { assertRelativeStoragePath } from "./paths.ts"
 import { validateBackup } from "./backup.ts"
-import { attachmentPath, tripsFrom, claimsFrom, readClaims } from "../domain/bills/workflow.ts"
+import { attachmentPath, tripsFrom, claimsFrom, checkProgress, draftProgress } from "../domain/bills/workflow.ts"
 import { isAsset, type BackupEntry } from "../domain/invoices/export-pack.ts"
 
 const SETTINGS_FILE = "settings.json"
@@ -56,7 +57,7 @@ export interface BatchEntry {
   bill: Bill
   invoice: InvoiceMeta
   previous?: InvoiceIndexRow
-  reimbursed: boolean
+  progress: Progress|null
   source: Blob
 }
 
@@ -81,7 +82,7 @@ export class LedgerRepository {
 
   async loadSettings(): Promise<Stored<Settings>> {
     const parsed = await this.readDocument(SETTINGS_FILE)
-    if (parsed.broken) return { value: { budgetFen: null, invoiceDate: "actual", allowance:defaultAllowance() }, issues: parsed.issues }
+    if (parsed.broken) return { value: { basis:"cash",budgetFen: null, invoiceDate: "actual", allowance:defaultAllowance() }, issues: parsed.issues }
     const normalized = normalizeSettings(parsed.value, SETTINGS_FILE)
     return { value: normalized.value, issues: [...parsed.issues, ...normalized.issues] }
   }
@@ -92,7 +93,7 @@ export class LedgerRepository {
     const settings = { ...current.value, ...changes }
     if (settings.budgetFen !== null) assertFen(settings.budgetFen)
     checkSettings(settings.allowance)
-    await this.port.write(SETTINGS_FILE, { version: 2, ...settings })
+    await this.port.write(SETTINGS_FILE, { version: 3, ...settings })
   }
 
   async loadCategories(): Promise<Stored<Category[]>> {
@@ -194,12 +195,15 @@ export class LedgerRepository {
   }
 
   private checkManual(bill:Pick<Bill,"id"|"claimId">) {
+    if (bill.id.startsWith(refundPrefix)) throw new Error("请在原支出中修改回款")
     if (bill.claimId || bill.id.startsWith(incomePrefix)) throw new Error("请在报销单中修改差补收入")
   }
 
   private async checkExpenseLink(original: Bill, next?: Bill) {
     if (original.type!=="expense" || original.invoiceId || original.needsInvoice) return
-    if (next && next.type==="expense" && !next.invoiceId && !next.needsInvoice && next.amountFen===original.amountFen) return
+    if (original.progress?.state==="paid" && (!next || next.invoiceId || next.needsInvoice || next.type!=="expense" || next.amountFen!==original.amountFen))
+      throw new Error("请先撤销无票支出到账再修改")
+    if (next && next.type==="expense" && !next.invoiceId && !next.needsInvoice && next.amountFen===original.amountFen && JSON.stringify(next.progress)===JSON.stringify(original.progress)) return
     const {claims}=await this.requireRegister()
     if (claims.some(c=>c.lines.some(row=>row.kind==="expense" && row.billId===original.id))) {
       throw new Error("无票支出已关联报销单，请先在报销单中移除")
@@ -226,9 +230,12 @@ export class LedgerRepository {
   async saveBill(bill: Bill, original?: Bill | null): Promise<void> {
     assertFen(bill.amountFen)
     this.checkManual(bill)
+    if (bill.progress || bill.refundOf) {
+      const check=normalizeBills({bills:[bill]},"账单")
+      if (check.issues.length) throw new Error(check.issues[0].reason)
+    }
     if (original && original.id!==bill.id) throw new Error("原账单标识已改变")
     await this.checkTrips([bill])
-    if (original?.invoiceId && original.invoiceId !== bill.invoiceId) await this.checkUnlink(original)
     const month = billMonth(bill.date)
     const index = await this.readIndex()
     if (index.broken || index.issues.length) throw new Error("无法读取账单月份索引，已取消保存")
@@ -246,7 +253,13 @@ export class LedgerRepository {
     const next = current.slice()
     const at = next.findIndex((item) => item.id === bill.id)
     const source=original ?? current[at]
+    if (source?.invoiceId && source.invoiceId!==bill.invoiceId) await this.checkUnlink(source)
     if (source) await this.checkExpenseLink(source,bill)
+    if (bill.invoiceId && (source?.invoiceId!==bill.invoiceId || source.amountFen!==bill.amountFen || source.type!==bill.type)) {
+      const register=await this.requireRegister()
+      if (register.claims.some(c=>c.invoiceIds.includes(bill.invoiceId)) ||
+          register.value.find(i=>i.id===bill.invoiceId)?.progress?.state==="paid") throw new Error("请先解除报销单关联或撤销到账后再修改发票支出")
+    }
     if (at >= 0) next[at] = bill
     else next.push(bill)
     await this.port.write(monthFile(month), { version: 1, bills: next })
@@ -277,34 +290,42 @@ export class LedgerRepository {
     const assets: BatchEntry[] = []
     const bills: Bill[] = []
     const ids = new Set(original.map(row => row.id))
-    const states = new Map<string,boolean>()
+    const states = new Map<string,string>()
     for (const entry of entries) {
-      const {bill,invoice,previous,reimbursed} = entry
+      const {bill,invoice,previous,progress} = entry
       assertFen(bill.amountFen)
       billMonth(bill.date)
       if (bill.categoryId && !known.has(bill.categoryId)) throw new Error("类别已移除，请重新选择")
       let row = matches.find(invoice)
       if (previous?.id !== (row && ids.has(row.id) ? row.id : undefined) ||
-          (previous && !states.has(previous.id) && row?.reimbursed !== previous.reimbursed)) {
+          (previous && !states.has(previous.id) && JSON.stringify(row?.progress)!==JSON.stringify(previous.progress))) {
         throw new Error("发票或报销状态已在其他窗口更改，请重新导入核对")
       }
       if (!row) {
         const {id,contentHash,invoiceNumber,fileName,mime} = invoice
         if (!/^[a-zA-Z0-9_-]+$/.test(id) || id === "index" || index.some(r => r.id === id)
           || !contentHash || !entry.source.size) throw new Error("发票文件或标识无效")
-        row = {id,contentHash,invoiceNumber,fileName,mime,reimbursed}
+        row = {id,contentHash,invoiceNumber,fileName,mime,progress}
         index.push(row)
         assets.push(entry)
       }
       matches.add(invoice,row)
-      if (states.has(row.id) && states.get(row.id) !== reimbursed) throw new Error("同张发票请使用一致的报销状态")
-      states.set(row.id,reimbursed)
-      row.reimbursed = reimbursed
+      if (previous && (previous.progress?.state==="paid" || claims.some(c=>c.invoiceIds.includes(previous.id))))
+        throw new Error("已到账或已关联报销单的发票不能追加支出")
+      if (progress) {
+        checkProgress(progress)
+        if (progress.paidFen!==null) throw new Error("批量导入只支持全额到账")
+      }
+      const state=JSON.stringify(progress)
+      if (states.has(row.id) && states.get(row.id)!==state) throw new Error("同张发票请使用一致的报销状态")
+      states.set(row.id,state)
+      row.progress=progress
       if (entry.original && (!entry.original.needsInvoice || entry.original.invoiceId || entry.original.id !== bill.id || entry.original.date !== bill.date)) {
         throw new Error("补票目标不正确")
       }
       const linked = {...bill,invoiceId:row.id}
       delete linked.needsInvoice
+      delete linked.progress
       bills.push(linked)
     }
     claimsFrom(claims,index)
@@ -323,7 +344,7 @@ export class LedgerRepository {
       undo.push(() => original.length || claims.length
         ? this.writeRegister(original,claims)
         : this.port.remove(INVOICE_INDEX_FILE))
-      await this.saveSplit(bills,entries.flatMap(e=>e.original ? [e.original] : []))
+      await this.writeSplit(bills,entries.flatMap(e=>e.original ? [e.original] : []))
     } catch (e) {
       let failed = false
       for (const action of undo.reverse()) {
@@ -335,10 +356,22 @@ export class LedgerRepository {
   }
 
   /** 拆票或批量新增时每月只写一次。跨月写入失败时按原样回退。 */
-  async saveSplit(rows: readonly Bill[], originals: readonly Bill[] = []) {
+  async saveSplit(rows: readonly Bill[]) {
+    const invoices=new Set(rows.map(r=>r.invoiceId).filter(Boolean))
+    if (invoices.size) {
+      const {claims,value}=await this.requireRegister()
+      if (claims.some(c=>c.invoiceIds.some(id=>invoices.has(id))) || value.some(i=>invoices.has(i.id) && i.progress?.state==="paid"))
+        throw new Error("已到账或已关联报销单的发票不能追加支出")
+    }
+    await this.writeSplit(rows,[])
+  }
+
+  private async writeSplit(rows: readonly Bill[], originals: readonly Bill[]) {
     const index = await this.readIndex()
     if (index.broken || index.issues.length) throw new Error("无法读取账单月份索引")
     for (const row of rows) this.checkManual(row)
+    const check=normalizeBills({bills:rows},"账单")
+    if (check.issues.length) throw new Error(check.issues[0].reason)
     for (const old of originals) await this.checkExpenseLink(old,rows.find(b=>b.id===old.id))
     await this.checkTrips(rows)
     if (new Set(rows.map(b=>b.id)).size !== rows.length) throw new Error("同一账单不能重复补票")
@@ -439,7 +472,7 @@ export class LedgerRepository {
     const issues = [...parsed.issues,...index.issues]
     let claims:Claim[] = []
     try {
-      if (parsed.value) claims = readClaims((parsed.value as {claims:unknown}).claims,index.value)
+      if (parsed.value) claims = claimsFrom((parsed.value as {claims:unknown}).claims,index.value)
     } catch (e) { issues.push({file:INVOICE_INDEX_FILE,reason:(e as Error).message}) }
     return {value:index.value,issues,claims}
   }
@@ -452,18 +485,18 @@ export class LedgerRepository {
 
   private writeRegister(invoices:InvoiceIndexRow[], claims:Claim[]) {
     claimsFrom(claims,invoices)
-    return this.port.write(INVOICE_INDEX_FILE, {version:3,invoices,claims})
+    return this.port.write(INVOICE_INDEX_FILE, {version:4,invoices,claims})
   }
 
   private async checkUnlink(bill:Bill) {
-    const {claims} = await this.requireRegister()
-    if (claims.some(c=>c.invoiceIds.includes(bill.invoiceId)) &&
-        !(await this.billsReferencingInvoice(bill.invoiceId)).some(b=>b.id!==bill.id)) {
+    const {claims,value} = await this.requireRegister()
+    if (value.find(i=>i.id===bill.invoiceId)?.progress?.state==="paid") throw new Error("请先撤销发票到账")
+    if (claims.some(c=>c.invoiceIds.includes(bill.invoiceId))) {
       throw new Error("发票已关联报销单，请先在报销单中移除或解除关联")
     }
   }
 
-  /** 报销单、发票状态和差补收入一次写入。删除时保留发票状态，撤销自动收入。 */
+  /** 进度从报销单实时取得，解除关联后恢复原独立进度。 */
   async changeClaim(next:Claim|null, original?:Claim) {
     const {value:rows,claims} = await this.requireRegister()
     const old = claims.find(c=>c.id===(original?.id ?? next?.id))
@@ -471,26 +504,20 @@ export class LedgerRepository {
       throw new Error("报销单已更改，请刷新后重试")
     }
     const kept = claims.filter(c=>c!==old)
+    if (old?.state==="paid") {
+      const keys=(c:Claim)=>[[...c.invoiceIds].sort(),c.lines.flatMap(r=>r.kind==="expense"?[r.billId]:[]).sort()]
+      if (!next || JSON.stringify(keys(old))!==JSON.stringify(keys(next))) throw new Error("请先撤销到账再删除或变更关联费用")
+    }
     if (next) {
-      const hasBills=next.lines.some(line=>line.kind==="expense" && line.billId)
-      const checked=next.tripId || hasBills ? JSON.stringify([rows,claims]) : ""
-      const selected=new Set(next.invoiceIds)
-      const previous=new Set(old?.invoiceIds)
-      for (const row of rows) {
-        if (selected.has(row.id)) {
-          if (!previous.has(row.id) && row.reimbursed) throw new Error("已报销的发票不能再次申请")
-          row.reimbursed = next.state==="paid"
-        } else if (previous.has(row.id)) row.reimbursed = false
-      }
       kept.unshift(next)
-      if (checked) {
-        const bills=hasBills ? await this.loadBills(undefined,undefined,{claims,issues:[]}) : {value:[],issues:[]}
-        if (bills.issues.length) throw new Error("无法核对关联账单")
-        const trips=next.tripId ? await this.loadTrips() : []
-        checkLinks([next],bills.value,new Set(trips.map(t=>t.id)))
-        const latest=await this.requireRegister()
-        if (JSON.stringify([latest.value,latest.claims])!==checked) throw new Error("报销记录已更改，请刷新后重试")
-      }
+      claimsFrom(kept,rows)
+      const bills=await this.loadBills(undefined,undefined,{claims,issues:[]})
+      if (bills.issues.length) throw new Error("无法核对关联账单")
+      const trips=next.tripId ? await this.loadTrips() : []
+      checkLinks([next],bills.value,new Set(trips.map(t=>t.id)))
+      accounting(bills.value,rows,kept)
+      const latest=await this.requireRegister()
+      if (JSON.stringify([latest.value,latest.claims])!==JSON.stringify([rows,claims])) throw new Error("报销记录已更改，请刷新后重试")
     }
     await this.writeRegister(rows,kept)
   }
@@ -539,18 +566,35 @@ export class LedgerRepository {
   }
 
   /** 一个批次只写一次，筛选结果过期或索引损坏时不做部分更新 */
-  async setReimbursed(ids: readonly string[], reimbursed: boolean): Promise<number> {
-    const selected = new Set(ids)
+  async setProgress(ids:readonly string[], progress:Progress|null, before?:readonly InvoiceIndexRow[]) {
+    const selected=new Set(ids)
     if (!selected.size) return 0
-    const {value:rows,claims} = await this.requireRegister()
-    let count = 0
-    for (const row of rows) {
-      if (!selected.delete(row.id) || row.reimbursed === reimbursed) continue
-      row.reimbursed = reimbursed
+    if (progress) checkProgress(progress)
+    if (progress?.paidFen!=null && selected.size!==1) throw new Error("部分回款请逐张发票填写")
+    const {value,claims}=await this.requireRegister()
+    if (claims.some(c=>c.invoiceIds.some(id=>selected.has(id)))) throw new Error("关联发票的进度由报销单管理")
+    const snapshot=new Map(before?.map(i=>[i.id,i.progress]))
+    const targets=new Set(selected)
+    let count=0
+    const rows=value.map(row=>{
+      if (!selected.delete(row.id)) return row
+      if (before && JSON.stringify(snapshot.get(row.id))!==JSON.stringify(row.progress)) throw new Error("进度已更改，请刷新后重试")
+      if (JSON.stringify(row.progress)===JSON.stringify(progress)) return row
       count++
-    }
+      return {...row,progress}
+    })
     if (selected.size) throw new Error("部分发票已移除，请刷新后重试")
-    if (count) await this.writeRegister(rows,claims)
+    if (!count) return 0
+    if (progress?.state==="paid") {
+      const bills=await this.loadBills(undefined,undefined,{claims,issues:[]})
+      if (bills.issues.length) throw new Error("无法核对发票支出")
+      const expenses=new Set(bills.value.filter(b=>b.type==="expense").map(b=>b.invoiceId))
+      if ([...targets].some(id=>!expenses.has(id))) throw new Error("发票缺少对应支出，无法登记到账")
+      accounting(bills.value,rows,claims)
+      const latest=await this.requireRegister()
+      if (JSON.stringify([latest.value,latest.claims])!==JSON.stringify([value,claims])) throw new Error("报销记录已更改，请刷新后重试")
+    }
+    await this.writeRegister(rows,claims)
     return count
   }
 
@@ -602,13 +646,7 @@ export class LedgerRepository {
         if (path.includes("/") && !path.endsWith("/index.json")) throw new Error("账本文件缺失 " + path)
         continue
       }
-      if (path===INVOICE_INDEX_FILE) {
-        // 导出与界面一致的快照，保留库中的原始文件，避免同步中断留下的旧状态进入备份。
-        const register=typeof payload==="string" ? JSON.parse(payload) : payload as {invoices:InvoiceIndexRow[],claims:Claim[]}
-        const invoices=register.invoices.map((row:InvoiceIndexRow)=>({...row}))
-        readClaims(register.claims,invoices)
-        entries.push({path,kind:"json",payload:{...register,invoices}})
-      } else entries.push({ path, kind: "json", payload })
+      entries.push({ path, kind: "json", payload })
     }
     return entries
   }
@@ -675,7 +713,7 @@ export class LedgerRepository {
     const rows = index.filter((item) => item.id !== invoice.id)
     rows.push({
       id: invoice.id,
-      reimbursed: index.find(item => item.id === invoice.id)?.reimbursed ?? false,
+      progress: rows.length===index.length ? draftProgress() : index.find(item=>item.id===invoice.id)!.progress,
       contentHash: invoice.contentHash,
       invoiceNumber: invoice.invoiceNumber,
       fileName: invoice.fileName,
@@ -715,10 +753,13 @@ export class LedgerRepository {
   }
 
   async summarize(query: BillQuery): Promise<Stored<BillSummary>> {
-    const loaded = await this.prepare(query)
+    const [register,settings,categories]=await Promise.all([this.loadInvoiceIndex(),this.loadSettings(),this.loadCategories()])
+    const list=await this.loadBills(undefined,undefined,register)
+    const {refunds,recovered}=accounting(list.value,register.value,register.claims)
+    const rows=metricBills([...list.value,...refunds],recovered,settings.value.basis)
     return {
-      value: summarizeBills(loaded.bills, loaded.categories, loaded.invoices, query),
-      issues: loaded.issues,
+      value: summarizeBills(rows,categories.value,register.value,query),
+      issues: [...list.issues,...categories.issues,...settings.issues],
     }
   }
 
@@ -808,6 +849,7 @@ export function sameBill(original: Bill, latest: Bill | undefined) {
     original.categoryId === latest.categoryId && original.categorySource === latest.categorySource &&
     original.remark === latest.remark && original.invoiceId === latest.invoiceId &&
     original.tripId === latest.tripId && !!original.needsInvoice === !!latest.needsInvoice &&
+    JSON.stringify(original.progress)===JSON.stringify(latest.progress) &&
     JSON.stringify(original.attachments ?? []) === JSON.stringify(latest.attachments ?? [])
 }
 

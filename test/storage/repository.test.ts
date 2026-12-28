@@ -166,7 +166,7 @@ describe("bill files", () => {
     assert.equal(loaded.value[0]?.amountFen, 1)
   })
 
-  it("does not read month files outside the date range or an unindexed month", async () => {
+  it("limits raw queries to indexed months and includes cross-month sources for settlement summaries", async () => {
     const port = new MemoryStorage()
     const repo = new LedgerRepository(port)
     await repo.saveCategories([
@@ -227,7 +227,7 @@ describe("bill files", () => {
       { date: "2026-11-03", expenseFen: 10, incomeFen: 0 },
       { date: "2026-11-20", expenseFen: 0, incomeFen: 20 },
     ])
-    assert.deepEqual(monthFiles(port.reads), ["bills/2026-11.json"])
+    assert.deepEqual(monthFiles(port.reads), ["bills/2026-10.json","bills/2026-11.json","bills/2026-12.json"])
     assert.deepEqual(port.reads.filter(name=>name.startsWith("invoices/")), ["invoices/index.json"])
 
     const byMeal = await repo.searchBills({ categoryId: "meal" })
@@ -349,12 +349,12 @@ describe("categories and rules", () => {
 
   it("persists invoice date preference independently of budget changes", async () => {
     const port = new MemoryStorage(), repo = new LedgerRepository(port)
-    await port.write("settings.json",{version:2,budgetFen:2500,allowance:defaultAllowance()})
+    await port.write("settings.json",{version:3,basis:"cash",budgetFen:2500,allowance:defaultAllowance()})
     assert.equal((await repo.loadSettings()).value.invoiceDate,"actual")
     await repo.saveSettings({invoiceDate:"issue"})
     assert.equal((await repo.loadSettings()).value.budgetFen,2500)
     await repo.saveSettings({budgetFen:null})
-    assert.deepEqual((await repo.loadSettings()).value,{budgetFen:null,invoiceDate:"issue",allowance:{autoIncome:true,rates:[{name:"差旅补贴",dailyFen:8000}]}})
+    assert.deepEqual((await repo.loadSettings()).value,{basis:"cash",budgetFen:null,invoiceDate:"issue",allowance:{autoIncome:true,rates:[{name:"差旅补贴",dailyFen:8000}]}})
   })
 
   it("replaces settings, icons and rules as whole files", async () => {
@@ -402,7 +402,7 @@ describe("partial files", () => {
   it("fills missing fields from objects and JSON strings", async () => {
     const port = new MemoryStorage()
     const repo = new LedgerRepository(port)
-    await port.write("settings.json", JSON.stringify({ version: 2, allowance:defaultAllowance() }))
+    await port.write("settings.json", JSON.stringify({ version: 3, basis:"cash", allowance:defaultAllowance() }))
     await port.write("categories.json", {
       version: 1,
       categories: [{ id: "c1", name: "只剩名字" }],

@@ -73,10 +73,30 @@
     line-height: 1.4;
   }
   :is(input,select,textarea) { width: 100%; }
+  input[type=search] { box-sizing: border-box; }
   input::placeholder, textarea::placeholder { color: var(--muted); opacity: .9; }
   textarea { resize: vertical; }
   input[type=checkbox] { width: 17px; height: 17px; min-height: 0; accent-color: var(--primary); cursor: pointer; vertical-align: middle; flex: none; }
-  :is(button,input,select,textarea):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  :is(button,input,select,textarea):focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+  :is(input:not([type=checkbox]),select,textarea,button.li-picker):focus-visible {
+    border-color: transparent;
+    box-shadow: none;
+  }
+  .ledger button.li-picker:focus-visible { border-color: transparent; transition: none; }
+  .money-input input:focus-visible { outline: none; }
+  .basis-switch button { font-size: 13px; padding-inline: 10px; }
+  .claim-peek > .li-sheet { width: min(860px,100%); }
+  .claim-peek .claim-detail { flex: none; }
+  .claim-peek .claim-detail header { padding: var(--pad); }
+  .claim-dates button.trip-jump {
+    width: fit-content; color: white; white-space: normal; text-align: left;
+    padding: 2px 7px; background: #ffffff18; font-weight: 600;
+    &:enabled:hover { background: #ffffff30; }
+    &:focus-visible { outline-color: white; }
+  }
+  .allocation-row input { width: 100px; }
+  .range > .li-picker { max-width: 170px; }
+  .sheet-content .progress-fields, .review-fields .progress-fields { gap: 8px; }
   button {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     font-weight: 500; cursor: pointer; white-space: nowrap; user-select: none;

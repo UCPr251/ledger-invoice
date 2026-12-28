@@ -22,6 +22,7 @@ export function sampleCategories(): Category[] {
     { id: "phone", parentId: null, name: "话费", icon: "phone", matchPattern: "电信服务|通信服务|通讯费|通信费|话费|手机套餐|移动通信|中国联通|中国电信|中国移动|中国联合网络通信", sort: 6 },
     { id: "post", parentId: null, name: "快递", icon: "post", matchPattern: "收派服务|快递|寄递服务|邮政服务|寄件费|顺丰速运|京东物流|邮寄费", sort: 7 },
     { id: "allowance", parentId: null, name: "差补", icon: "income", matchPattern: "差补|(?:差旅|出差|伙食)(?:补贴|补助|津贴)", sort: 8 },
+    { id: "repayment", parentId: null, name: "报销回款", icon: "income", matchPattern: "^报销回款$", sort: 9 },
     ...extraCategories(),
   ]
 }

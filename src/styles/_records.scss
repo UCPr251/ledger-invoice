@@ -55,8 +55,11 @@
   .range-bars {
     h2 small { font-weight: 400; }
     .points button { align-items: flex-end; gap: 1px; border-radius: 4px; }
-    .points button i { width: min(35%,26px); min-height: 2px; background: #159976; border-radius: 3px 3px 0 0; }
-    .points button .bar-in { background: var(--blue); }
+    .points button i { width: min(38%,26px); display: flex; flex-direction: column-reverse; border-radius: 3px 3px 0 0; overflow: hidden; }
+    .points button em { flex-basis: 0; }
+    .points button span { top: 0; white-space: normal; width: max-content; max-width: min(190px,47cqw); }
+    .stack-legend { display: flex; flex-wrap: wrap; gap: 5px 10px; min-height: 17px; margin-top: 6px; }
+    .stack-legend small { display: inline-flex; align-items: center; gap: 4px; }
     .xaxis span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
     .xaxis span:last-child { transform: translateX(-80%); }
     .xaxis span:only-child { transform: translateX(-50%); }
@@ -76,6 +79,7 @@
     & + .invoice-row { border-top: 1px solid var(--line); }
     label { cursor: pointer; padding-top: 2px; }
     .line { margin-bottom: 5px; }
+    .amount, .tag, .ref-line span + span { flex: none; }
     small { overflow-wrap: anywhere; }
     .ref-line { display: flex; justify-content: flex-start; width: 100%; border: 0; font-size: 13px; text-align: left; background: var(--canvas); color: var(--muted); margin-top: 6px; }
     .ref-line:hover { color: var(--primary); }
@@ -109,14 +113,15 @@
   .drop { padding: 15px 0; border: 1px dashed var(--primary); background: var(--hover); color: var(--primary); }
   .attachment, .split-row { padding: 12px; background: var(--canvas); border-radius: 10px; }
   .attachment { container-type: inline-size; container-name: attachment; }
-  .claim-state { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 10px; font-size: 13px; }
+  .claim-state { flex-wrap: wrap; border-top: 1px solid var(--line); margin-top: 8px; padding-top: 10px; font-size: 13px; }
   .claim-state .link { gap: 0; }
-  .claim-state .switches { margin-left: auto; }
-  .claim-state .switches button { padding-inline: 10px; }
+  .claim-state .progress-fields.inline { display: contents; }
+  .claim-state .progress-fields.inline > * { flex: 1 0 100%; }
+  .claim-state .progress-fields.inline > .li-picker { margin-left: auto; width: min(40%,154px); flex: none; }
   @container attachment (max-width: 355px) {
     .claim-state { gap: 4px; }
     .claim-state .link span { display: none; }
-    .claim-state .switches button { padding-inline: 5px; font-size: 12px; }
+    .claim-state .li-picker { padding-inline: 5px; font-size: 12px; }
   }
   .date-options button { white-space: normal; padding-inline: 4px; }
   .branch { display: flex; align-items: center; border-bottom: 1px solid var(--line); }

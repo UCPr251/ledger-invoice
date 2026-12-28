@@ -1,3 +1,4 @@
+import {draftProgress} from "../../src/domain/bills/workflow.ts"
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { BookLibrary } from "../../src/storage/books.ts"
@@ -12,9 +13,9 @@ async function fill(repo: LedgerRepository, n: number) {
   await repo.saveRules([{id:"rule",categoryId:"category",enabled:true,sort:0,pattern:"规则"+n}])
   await repo.saveInvoice({id:"same",fileName:"test.pdf",invoiceNumber:"123456",mime:"application/pdf",contentHash:"hash"+n,text:"票"+n})
   await repo.saveInvoiceBytes("same","test.pdf","application/pdf",new Uint8Array([n]))
-  await repo.setReimbursed(["same"],n===1)
   await repo.saveBill({id:"bill",date:"2026-09-03",type:"expense",categorySource:"manual",categoryId:"category",
     amountFen:100*n,remark:"账单"+n,invoiceId: "same"})
+  await repo.setProgress(["same"],n===1 ? {...draftProgress(),state:"submitted",submittedOn:"2026-09-03"} : draftProgress())
 }
 
 describe("independent books", () => {
@@ -35,7 +36,7 @@ describe("independent books", () => {
     assert.ok((await life.loadCategories()).value.length>10)
     await fill(life,2)
     assert.deepEqual(await main.readLibraryEntries(),before)
-    assert.equal((await life.loadInvoiceIndex()).value[0].reimbursed,false)
+    assert.equal((await life.loadInvoiceIndex()).value[0].progress?.state,"draft")
     assert.equal((await life.loadSettings()).value.invoiceDate,"issue")
     assert.ok(storage.byteWrites.includes("books/"+changed.id+"/files/same.pdf"))
     const renamed = await library.rename(changed.id,"个人生活")
@@ -66,7 +67,7 @@ describe("independent books", () => {
     await assert.rejects(library.rename(id,"旅行"),/同名/)
     await assert.rejects(library.create(" 工作 "),/同名/)
     assert.ok(storage.writes.every(name=>!name.includes("个人")))
-    await storage.write("books.json",{version:4,books:[{id:"../",name:"错误"}]})
+    await storage.write("books.json",{version:5,books:[{id:"../",name:"错误"}]})
     await assert.rejects(library.create("新账本"),/无效/)
   })
 

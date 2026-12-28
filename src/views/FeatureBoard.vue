@@ -2,6 +2,7 @@
 import {ref} from "vue"
 import {message,useLedger} from "@/app/ledger.ts"
 import type {Features} from "@/domain/model.ts"
+import BasisSwitch from "@/components/BasisSwitch.vue"
 import AllowanceSettings from "@/components/AllowanceSettings.vue"
 import Glyph from "@/components/Glyph.vue"
 
@@ -38,6 +39,11 @@ async function toggle(key:keyof Features) {
         :disabled="saving || locked(item.key)" @click="toggle(item.key)"><i/></button>
     </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
+  </section>
+  <section v-if="l.features.invoices" class="card stack">
+    <div class="line"><h2>收支统计</h2><BasisSwitch/></div>
+    <p>实际收支按支付日计支出，按到账日计报销回款。个人收支从原支出中扣除已收回的金额，保留自付部分。</p>
+    <small>每月预算按个人支出计算。差补与定额补贴按报销单的收入设置处理。</small>
   </section>
   <AllowanceSettings/>
 </template>

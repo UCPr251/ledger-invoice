@@ -45,9 +45,9 @@
     .link {display:flex; width:100%; justify-content:space-between;}
     span {white-space:normal; text-align:left; overflow-wrap:anywhere; flex:1;}
   }
-  .review-fields.linked > :not([aria-label="报销状态"]) {display:none;}
+  .review-fields.linked > :not(.progress-fields,.warn) {display:none;}
   .review-fields.linked {display:flex; justify-content:flex-end; margin-top:6px;}
-  .review-fields.linked .switches {width:150px;}
+  .review-fields.linked .progress-fields {width:min(100%,340px);}
   .review-row [inert] {opacity:.55;}
   .field input:disabled {opacity:.5;}
   .record .tag {flex:none;}

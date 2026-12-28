@@ -33,7 +33,7 @@ export function parseHalfDays(input:string) {
 
 /** 每项按半天数计算，半分进一分。金额全程使用整数。 */
 export function lineAmount(row:ClaimLine) {
-  if (row.kind==="expense") {
+  if (row.kind!=="allowance") {
     assertFen(row.amountFen)
     if (!row.amountFen) throw new Error("费用金额须大于零")
     return row.amountFen
@@ -49,7 +49,8 @@ export function sumLines(lines:readonly ClaimLine[]) {
   const totals={allowance:0,expense:0,total:0}
   for (const row of lines) {
     const value=lineAmount(row)
-    totals[row.kind]=addFen(totals[row.kind],value)
+    const key=row.kind==="expense"?"expense":"allowance"
+    totals[key]=addFen(totals[key],value)
     totals.total=addFen(totals.total,value)
   }
   return totals
@@ -59,7 +60,7 @@ export function sumLines(lines:readonly ClaimLine[]) {
 export function pendingByTrip(groups:readonly InvoiceGroup[], owners:ReadonlyMap<string,Claim>) {
   const result=new Map<string,InvoiceGroup[]>()
   for (const group of groups) {
-    if (group.invoice.reimbursed || owners.has(group.invoice.id)) continue
+    if (group.invoice.progress?.state!=="draft" || owners.has(group.invoice.id) || group.bills.some(b=>b.type!=="expense")) continue
     const seen=new Set<string>()
     for (const bill of group.bills) {
       if (!bill.tripId || bill.type!=="expense" || seen.has(bill.tripId)) continue
@@ -70,6 +71,22 @@ export function pendingByTrip(groups:readonly InvoiceGroup[], owners:ReadonlyMap
     }
   }
   return result
+}
+
+export function pendingExpenses(bills:readonly Bill[], owners:ReadonlyMap<string,Claim>) {
+  const groups=new Map<string,Bill[]>()
+  for (const b of bills) {
+    if (!b.tripId || b.invoiceId || b.needsInvoice || b.type!=="expense" || !b.amountFen ||
+        b.progress?.state!=="draft" || owners.has(b.id)) continue
+    const rows=groups.get(b.tripId) ?? []
+    rows.push(b)
+    groups.set(b.tripId,rows)
+  }
+  return groups
+}
+
+export function expenseLine(b:Bill, name:string):ClaimLine {
+  return {kind:"expense",name,billId:b.id,amountFen:b.amountFen,note:b.remark}
 }
 
 export function tripDefaults(trip:Trip, config:AllowanceSettings, byTrip:ReadonlyMap<string,Claim[]>, pending:ReadonlyMap<string,InvoiceGroup[]>) {
@@ -93,14 +110,24 @@ export function claimIncome(c:Claim): Bill | undefined {
 }
 
 export function checkLinks(claims:readonly Claim[], bills:readonly Bill[], trips:ReadonlySet<string>) {
-  let byId:Map<string,Bill> | undefined
+  const byId=new Map<string,Bill>()
+  const eligible=new Set<string>()
+  const invalid=new Set<string>()
+  for (const bill of bills) {
+    if (byId.has(bill.id)) throw new Error("存在重复账单，请等待同步完成后重试")
+    byId.set(bill.id,bill)
+    if (bill.invoiceId) {
+      if (bill.type==="expense") eligible.add(bill.invoiceId)
+      else invalid.add(bill.invoiceId)
+    }
+  }
   for (const c of claims) {
     if (c.tripId && !trips.has(c.tripId)) throw new Error("报销单的行程已移除或尚未同步")
+    if (c.invoiceIds.some(id=>invalid.has(id) || !eligible.has(id))) throw new Error("报销单发票缺少对应支出，请核对账单或等待同步完成")
     for (const row of c.lines) {
-      if (row.kind!=="expense" || !row.billId) continue
-      byId ??= new Map(bills.map(b=>[b.id,b]))
+      if (row.kind!=="expense") continue
       const bill=byId.get(row.billId)
-      if (!bill || bill.type!=="expense" || bill.invoiceId || bill.needsInvoice || row.amountFen!==bill.amountFen) {
+      if (!bill || bill.type!=="expense" || bill.invoiceId || bill.needsInvoice || bill.progress?.state==="paid" || row.amountFen!==bill.amountFen) {
         throw new Error("关联的无票支出已变化，请核对原账单")
       }
     }
@@ -120,13 +147,15 @@ export function parseLine(input:LineInput):ClaimLine {
   const common={name:input.name.trim(),note:input.note.trim()}
   const fen=parseYuanToFen(input.amount)
   if (input.kind==="allowance") return {...common,kind:"allowance",dailyFen:fen,halfDays:parseHalfDays(input.days)}
+  if (input.kind==="bonus") return {...common,kind:"bonus",amountFen:fen}
+  if (!input.billId) throw new Error("请选择实际支出账单")
   return {...common,kind:"expense",amountFen:fen,billId:input.billId}
 }
 
 export function lineInput(row:ClaimLine):LineInput {
   const extra=row.kind==="allowance"
     ? {amount:formatFen(row.dailyFen),days:String(row.halfDays/2),billId:""}
-    : {amount:formatFen(row.amountFen),days:"",billId:row.billId}
+    : {amount:formatFen(row.amountFen),days:"",billId:row.kind==="expense"?row.billId:""}
   return {kind:row.kind,name:row.name,note:row.note,...extra}
 }
 

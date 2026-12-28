@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.7.0
+
+- Create requests from selected invoices, inspect linked requests inside the bill editor, and open a trip from request statistics.
+- Track draft, submitted, returned and paid stages for independent expenses and invoices. Linked records follow their owning request.
+- Select or create unreceipted expenses alongside daily and flat allowances. Allocate partial repayments automatically or per expense.
+- Switch between cash flow and personal spending per book. Show stacked trends, outstanding advances and recoveries by settlement date.
+- Enable all five features in new books and use a single focus indicator on form controls.
+- Breaking storage change. Convert previous catalogs, settings, invoice registers and backups outside the plugin before use.
+
 ## v0.6.0
 
 - Give reimbursement requests a dedicated tab, with direct links from trips and invoice previews.

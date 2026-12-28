@@ -1,3 +1,4 @@
+import {draftProgress} from "../../src/domain/bills/workflow.ts"
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { unzipSync } from "fflate"
@@ -8,6 +9,7 @@ import { LedgerRepository } from "../../src/storage/repository.ts"
 import { MemoryStorage } from "../../src/storage/memory.ts"
 import { SiyuanStorage, putBytes } from "../../src/storage/siyuan.ts"
 
+const settled={...draftProgress(),state:"paid" as const,submittedOn:"2026-12-05",paidOn:"2026-12-06"}
 function invoice(id:string): InvoiceMeta {
   return {id, invoiceNumber: "number-"+id, contentHash: "hash-"+id, mime:"application/pdf", fileName:"电子发票.pdf", text:"票面文字"}
 }
@@ -56,37 +58,37 @@ describe("invoice reimbursement", () => {
     const {repo,port} = await prepare()
     const second = new LedgerRepository(port)
     const [draft] = (await repo.loadBills()).value
-    await second.setReimbursed(["a","c"],true)
+    await second.setProgress(["a","c"],settled)
     await repo.saveBill({...draft, remark:"补充行程"}, draft)
-    await repo.setReimbursed(["b"],true)
+    await repo.setProgress(["b"],settled)
     assert.equal((await repo.loadBills()).value[0].remark,"补充行程")
-    assert.equal((await second.loadInvoiceIndex()).value.filter(r => r.reimbursed).length,3)
+    assert.equal((await second.loadInvoiceIndex()).value.filter(r => r.progress?.state==="paid").length,3)
   })
   it("updates selected IDs once, preserving metadata and status across re-import", async () => {
     const {repo,port} = await prepare()
     port.writes.length = 0
-    assert.equal(await repo.setReimbursed(["a","a","c"],true), 2)
-    assert.equal(await repo.setReimbursed(["a"],true),0)
-    assert.equal(await repo.setReimbursed([],false),0)
+    assert.equal(await repo.setProgress(["a","a","c"],settled), 2)
+    assert.equal(await repo.setProgress(["a"],settled),0)
+    assert.equal(await repo.setProgress([],draftProgress()),0)
     assert.deepEqual(port.writes,["invoices/index.json"])
     await repo.saveInvoice(invoice("a"))
-    assert.equal((await repo.findInvoiceDuplicate("hash-a",""))?.reimbursed,true)
-    assert.equal((await repo.findInvoiceDuplicate("","number-b"))?.reimbursed,false)
-    assert.equal(await repo.setReimbursed(["c","a"],false),2)
-    assert.ok((await repo.loadInvoiceIndex()).value.every(row => !row.reimbursed))
+    assert.equal((await repo.findInvoiceDuplicate("hash-a",""))?.progress?.state,"paid")
+    assert.equal((await repo.findInvoiceDuplicate("","number-b"))?.progress?.state,"draft")
+    assert.equal(await repo.setProgress(["c","a"],draftProgress()),2)
+    assert.ok((await repo.loadInvoiceIndex()).value.every(row => row.progress?.state==="draft"))
   })
   it("rejects a stale batch and never replaces a damaged index",async () => {
     const {repo,port} = await prepare()
     port.writes.length = 0
-    await assert.rejects(repo.setReimbursed(["b","gone"],true),/移除/)
+    await assert.rejects(repo.setProgress(["b","gone"],settled),/移除/)
     assert.deepEqual(port.writes,[])
-    await port.write("invoices/index.json",{invoices:[{id:"b",reimbursed:"no"}]})
-    await assert.rejects(repo.setReimbursed(["b"],true),/索引/)
+    await port.write("invoices/index.json",{invoices:[{id:"b",progress:"no"}]})
+    await assert.rejects(repo.setProgress(["b"],settled),/索引/)
     assert.equal(port.writes.length,1)
   })
   it("filters by inclusive bill dates and counts shared invoices only once", async () => {
     const {repo} = await prepare()
-    await repo.setReimbursed(["a"],true)
+    await repo.setProgress(["a"],settled)
     const bills = (await repo.loadBills()).value
     const index = (await repo.loadInvoiceIndex()).value
     const day = {from:"2026-12-01",to:"2026-12-01"}
@@ -94,7 +96,7 @@ describe("invoice reimbursement", () => {
     assert.equal(all.length,2)
     assert.equal(sumGroups(all),3500)
     assert.equal(sumGroups(invoiceGroups(bills,index,day,"paid")),3000)
-    assert.equal(sumGroups(invoiceGroups(bills,index,day,"pending")),500)
+    assert.equal(sumGroups(invoiceGroups(bills,index,day,"draft")),500)
     assert.equal(sumGroups(invoiceGroups(bills,index,{from:"",to:""},"all","number-a")),4010)
     assert.equal(invoiceGroups(bills,index,day,"all","机场").length,2)
     assert.equal(invoiceGroups(bills,index,day,"all","电子发票").length,2)
@@ -104,10 +106,12 @@ describe("invoice reimbursement", () => {
   })
   it("preserves shared files on unlink, then deletes the last reference", async () => {
     const {repo,port} = await prepare()
-    await repo.setReimbursed(["a"],true)
+    await repo.setProgress(["a"],settled)
+    await assert.rejects(repo.deleteBill("1","2026-11-30"),/撤销/)
+    await repo.setProgress(["a"],draftProgress())
     await repo.deleteBill("1","2026-11-30")
     await repo.deleteBill("2","2026-12-01")
-    assert.equal((await repo.findInvoiceDuplicate("hash-a",""))?.reimbursed,true)
+    assert.equal((await repo.findInvoiceDuplicate("hash-a",""))?.progress?.state,"draft")
     assert.equal(port.byteRemoves.length,0)
     await repo.deleteBill("3","2026-12-01")
     assert.deepEqual(port.byteRemoves,["files/a.pdf"])
@@ -129,14 +133,14 @@ describe("invoice reimbursement", () => {
 describe("backup",() => {
   it("round trips files, reimbursement and links, replacing stale data",async () => {
     const {repo} = await prepare()
-    await repo.setReimbursed(["a","b"],true)
+    await repo.setProgress(["a","b"],settled)
     const entries = unzipLibrary(zipLibrary(await repo.readLibraryEntries()))
-    await repo.setReimbursed(["a","b"],false)
+    await repo.setProgress(["a","b"],draftProgress())
     await repo.saveBill(bill("outside","2027-01-01",800,[]))
     await repo.restoreLibrary(entries)
     assert.equal((await repo.loadBills()).value.length,6)
     assert.equal((await repo.billsReferencingInvoice("a")).length,3)
-    assert.deepEqual((await repo.loadInvoiceIndex()).value.map(r => r.reimbursed),[true,true,false])
+    assert.deepEqual((await repo.loadInvoiceIndex()).value.map(r => r.progress?.state==="paid"),[true,true,false])
     assert.deepEqual(await repo.readInvoiceBytes("a","电子发票.pdf","application/pdf"),new Uint8Array([1,2,3]))
   })
   it("rejects empty, incomplete or unknown entries before writing",async () => {

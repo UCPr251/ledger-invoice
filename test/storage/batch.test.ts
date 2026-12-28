@@ -1,3 +1,4 @@
+import {draftProgress} from "../../src/domain/bills/workflow.ts"
 import { describe, it } from "node:test"
 import assert from "node:assert/strict"
 import { LedgerRepository, type BatchEntry } from "../../src/storage/repository.ts"
@@ -6,7 +7,7 @@ import { MemoryStorage } from "../../src/storage/memory.ts"
 function item(id:string, date="2026-01-10", hash=id, number=id): BatchEntry {
   return {
     invoice:{id,fileName:id+".pdf",mime:"application/pdf",contentHash:hash,invoiceNumber:number,text:"票面"},
-    source:new Blob(["file-" + id]),reimbursed:true,
+    source:new Blob(["file-" + id]),progress:{...draftProgress(),state:"submitted",submittedOn:"2026-03-10"},
     bill:{id:"bill"+id,type:"expense",amountFen:1200,date,categoryId:"",categorySource:"manual",invoiceId: id,remark:"核对后"},
   }
 }
@@ -20,9 +21,9 @@ describe("batch invoice import", () => {
     assert.equal(port.writes.filter(k=>k==="invoices/index.json").length,1)
     assert.equal(port.writes.filter(k=>k==="bills/2026-01.json").length,1)
     const [previous] = (await repo.loadInvoiceIndex()).value
-    assert.ok(previous.reimbursed)
-    await repo.saveInvoiceBatch([{...item("d","2026-03-10","a"),previous,reimbursed:false}])
-    assert.equal((await repo.loadInvoiceIndex()).value[0].reimbursed,false)
+    assert.equal(previous.progress?.state,"submitted")
+    await repo.saveInvoiceBatch([{...item("d","2026-03-10","a"),previous,progress:draftProgress()}])
+    assert.equal((await repo.loadInvoiceIndex()).value[0].progress?.state,"draft")
     assert.equal(port.byteWrites.length,1)
     assert.equal((await repo.billsReferencingInvoice("a")).length,4)
     await assert.rejects(repo.saveInvoiceBatch([{...item("e",undefined,"a"),previous}]),/更改/)
@@ -50,7 +51,7 @@ describe("batch invoice import", () => {
         if (path === fail) throw new Error("full")
         await write(path,value)
       }
-      const rows = [{...item("dup",undefined,"original"),previous,reimbursed:false},item("a"),item("b","2026-02-01")]
+      const rows = [{...item("dup",undefined,"original"),previous,progress:draftProgress()},item("a"),item("b","2026-02-01")]
       await assert.rejects(repo.saveInvoiceBatch(rows),/full/)
       assert.deepEqual(await repo.readLibraryEntries(),before)
       assert.equal(await port.read("invoices/a.json"),"")

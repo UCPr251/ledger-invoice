@@ -56,7 +56,8 @@
       .totals strong { font-size: clamp(23px,6.8cqw,30px); }
       .totals b { font-size: clamp(18px,5.2cqw,23px); }
       .overview .claims { gap: 6px; padding-block: 11px 15px; }
-      .overview .claims > small, .overview .claims > .track { display: none; }
+      .basis-switch button { font-size: 12px; padding-inline: 6px; }
+      .batch .actions button { padding-inline: 8px; }
       .claim-counts strong { font-size: 20px; }
       .recent { grid-row: 3; }
       .record { gap: 9px; }
@@ -64,7 +65,7 @@
       .record > .li-glyph, .record .tag .li-glyph { display: none; }
       .record .tag { font-size: 11px; padding: 4px 6px; }
       .range, .filters, .batch { flex-wrap: wrap; }
-      .range .search, .range .switches, .dates, .filters .search, .batch .actions { flex-basis: 100%; max-width: none; }
+      .range > .li-picker, .range .search, .range .switches, .dates, .filters .search, .batch .actions { flex-basis: 100%; max-width: none; }
       .dates .li-date { flex: 1; }
       .filters .li-picker, .dates input { flex: 1; max-width: none; width: 100%; font-size: 13px; padding: 8px 6px; }
       .filters .li-picker { gap: 3px; }

@@ -1,3 +1,4 @@
+import type { Finance } from "./accounting.ts"
 import type { Bill } from "../model.ts"
 import { addFen } from "../money/money.ts"
 import type { BillSummary } from "./query.ts"
@@ -53,4 +54,25 @@ export function periodSeries(days: BillSummary["byDate"], from: string, to: stri
     group.incomeFen = addFen(group.incomeFen,day.incomeFen)
   }
   return {unit: unit === "周" ? "7 天" : step > 1 ? step + " 年" : unit, data}
+}
+
+/** 每日汇总只决定时间轴。明细已按统计口径处理，分类后每个分段之和须等于对应柱高。 */
+export function stackedSeries(days:BillSummary["byDate"],from:string,to:string,rows:readonly Bill[],finance:Finance,personal:boolean) {
+  const series=periodSeries(days,from,to)
+  const data=series.data.map(d=>({...d,expense:[0,0,0],income:[0,0,0]}))
+  for (const b of rows) {
+    const point=data.find(d=>b.date>=d.from && b.date<=d.to)
+    if (!point) continue
+    if (b.type==="income") {
+      const index=b.refundOf ? 2 : b.claimId || b.categoryId==="allowance" ? 1 : 0
+      point.income[index]=addFen(point.income[index],b.amountFen)
+    } else {
+      const paid=personal ? 0 : finance.recovered.get(b.id) ?? 0
+      const state=finance.progress.get(b.id)?.state
+      const index=state && state!=="paid" ? 1 : 0
+      point.expense[index]=addFen(point.expense[index],b.amountFen-paid)
+      point.expense[2]=addFen(point.expense[2],paid)
+    }
+  }
+  return {unit:series.unit,data}
 }

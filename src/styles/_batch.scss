@@ -27,6 +27,8 @@
     .field input, .field .li-picker { color: var(--ink); }
     input[inputmode] { font-weight: 650; font-size: 16px; }
     .review-note { grid-column: span 3; }
+    .progress-fields .pair { grid-template-columns: minmax(0,1fr); }
+    .progress-fields .li-date input { padding-inline: 4px; }
   }
   .review-tip { color: var(--warn); }
   .review-total { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }

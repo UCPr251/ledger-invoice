@@ -5,6 +5,8 @@ import type { LedgerRepository } from "@/storage/repository.ts"
 import TripBoard from "@/views/TripBoard.vue"
 import MonthBoard from "@/views/MonthBoard.vue"
 import BillBoard from "@/views/BillBoard.vue"
+import Sheet from "@/components/Sheet.vue"
+import ClaimDetail from "@/views/ClaimDetail.vue"
 import ClaimBoard from "@/views/ClaimBoard.vue"
 import InvoiceBoard from "@/views/InvoiceBoard.vue"
 import ManageBoard from "@/views/ManageBoard.vue"
@@ -75,6 +77,9 @@ defineExpose({
     <ClaimEditor v-if="l.claimEditor && l.claiming" v-bind="l.claimEditor" @close="l.claimEditor=null"/>
     <BatchSheet v-else-if="l.batchFiles" :files="l.batchFiles"/>
     <BillSheet v-else-if="l.editor" :key="l.editor.bill?.id || 'new'" :bill="l.editor.bill" :seed="l.editor.seed"/>
+    <Sheet v-if="l.peekClaimId && l.claimIndex.byId.has(l.peekClaimId)" title="关联报销单" class="claim-peek" @close="l.peekClaimId=''">
+      <ClaimDetail :claim="l.claimIndex.byId.get(l.peekClaimId)!" read-only/>
+    </Sheet>
     <div v-if="l.toast" class="li-toast" role="status">{{ l.toast }}</div>
   </div>
 </template>

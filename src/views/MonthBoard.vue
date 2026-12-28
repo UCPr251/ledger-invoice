@@ -2,26 +2,38 @@
 import { computed, ref } from "vue"
 import { currentMonthKey, monthRange } from "@/domain/bills/dates.ts"
 import { summarize } from "@/domain/bills/query.ts"
-import { invoiceGroups, sumGroups } from "@/domain/invoices/register.ts"
+import {stages} from "@/domain/bills/workflow.ts"
+import {expenseTotal} from "@/domain/bills/accounting.ts"
+import BasisSwitch from "@/components/BasisSwitch.vue"
 import { formatFen, parseYuanToFen } from "@/domain/money/money.ts"
 import { message, money, useLedger } from "@/app/ledger.ts"
 import TripArt from "@/components/TripArt.vue"
 import Glyph from "@/components/Glyph.vue"
 import Sheet from "@/components/Sheet.vue"
 import BillRows from "@/components/BillRows.vue"
-import DailyLinesChart from "@/components/charts/DailyLinesChart.vue"
+import RangeBars from "@/components/charts/RangeBars.vue"
 import CategoryPieChart from "@/components/charts/CategoryPieChart.vue"
 
 const l = useLedger()
 const editing = ref(false), saving = ref(false), draft = ref(""), error = ref("")
 const period = computed(() => monthRange(l.month))
-const bills = computed(() => l.bills.filter(b => b.date.startsWith(l.month)))
-const summary = computed(() => summarize(bills.value, l.categories, [], {}))
-const groups = computed(() => invoiceGroups(bills.value, l.invoices, period.value))
-const pending = computed(() => groups.value.filter(g => !g.invoice.reimbursed))
-const paid = computed(() => groups.value.filter(g => g.invoice.reimbursed))
-const balance = computed(() => (l.budget ?? 0) - summary.value.expenseFen)
-const percent = computed(() => l.budget ? Math.round(summary.value.expenseFen / l.budget * 100) : 0)
+const bills = computed(() => l.visibleBills.filter(b => b.date.startsWith(l.month)))
+const measured=computed(()=>l.measure(bills.value))
+const summary = computed(() => summarize(measured.value, l.categories, [], {}))
+const budgetUsed=computed(()=>expenseTotal(l.measure(bills.value,"personal").filter(b=>b.type==="expense")))
+const balance = computed(() => (l.budget ?? 0) - budgetUsed.value)
+const percent = computed(() => l.budget ? Math.round(budgetUsed.value / l.budget * 100) : 0)
+const net=computed(()=>summary.value.incomeFen-summary.value.expenseFen)
+const counts=computed(()=>Object.entries(stages).map(([key,label])=>{
+  const state=key as keyof typeof stages
+  const rows=bills.value.filter(b=>l.finance.progress.get(b.id)?.state===state)
+  return {state,label,count:rows.length,total:expenseTotal(rows)}
+}))
+const outstanding=computed(()=>expenseTotal(l.bills.filter(b=>{
+  const p=l.finance.progress.get(b.id)
+  return p && p.state!=="paid"
+})))
+const received=computed(()=>expenseTotal(l.finance.refunds.filter(b=>b.date.startsWith(l.month))))
 function move(offset: number) {
   const [y, m] = l.month.split("-").map(Number)
   const date = new Date(y, m - 1 + offset, 1)
@@ -58,6 +70,7 @@ async function save(clear = false) {
     </div>
     <button class="bare" @click="openBudget"><Glyph name="edit"/>{{ l.budget == null ? '设置预算' : '修改预算' }}</button>
   </div>
+  <div v-if="l.features.invoices" class="line basis-header"><BasisSwitch/><small>{{l.basis==='cash'?'回款计入到账月':'回款抵扣原支出'}}</small></div>
   <div class="overview">
     <section class="hero" :class="{wide:!l.features.invoices}">
       <TripArt/>
@@ -65,6 +78,7 @@ async function save(clear = false) {
         <div><span>月支出</span><strong>{{ money(summary.expenseFen) }}</strong></div>
         <div><span>月收入</span><b>{{ money(summary.incomeFen) }}</b></div>
       </div>
+      <div class="month-net">月结余 {{net<0?'−':''}}{{money(Math.abs(net))}}</div>
       <button class="budget" @click="openBudget">
         <span class="line"><span>每月预算 {{ l.budget === null ? '未设置' : money(l.budget) }}</span>
           <span v-if="l.budget !== null" :class="{ over: balance < 0 }">{{ balance < 0 ? '已超支' : '剩余' }} {{ money(Math.abs(balance)) }}</span>
@@ -73,21 +87,20 @@ async function save(clear = false) {
         <span class="track" role="meter" aria-label="预算使用比例" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.min(100, percent)" :aria-valuetext="percent+'%'">
           <i :style="{width: Math.min(100,percent)+'%'}" :class="{ over: balance < 0 }"/>
         </span>
-        <small v-if="l.budget">已使用 {{ percent }}%</small>
+        <small v-if="l.budget">个人支出 {{money(budgetUsed)}} · 已使用 {{ percent }}%</small>
       </button>
     </section>
     <section v-if="l.features.invoices" class="card claims">
-      <header class="line"><h2>发票报销</h2><button class="link" @click="l.navigate('invoices', true)">全部发票<Glyph name="right"/></button></header>
+      <header class="line"><h2>本月垫付</h2><button class="link" @click="l.navigate('invoices',true)">全部发票<Glyph name="right"/></button></header>
       <div class="claim-counts">
-        <button v-for="(group, idx) in [pending,paid]" :key="idx" @click="l.navigate('invoices',true,idx ? 'paid' : 'pending')">
-          <span><i class="dot"/>{{ idx ? '已报销' : '待报销' }} · {{ group.length }} 张</span>
-          <strong>{{ money(sumGroups(group)) }}</strong>
+        <button v-for="g in counts" :key="g.state" :data-stage="g.state" @click="l.navigate('bills',true,g.state)">
+          <span><i class="dot"/>{{g.label}} · {{g.count}} 笔</span>
+          <strong>{{money(g.total)}}</strong>
         </button>
       </div>
-      <div class="track"><i :style="{width: (groups.length ? paid.length / groups.length * 100 : 0) + '%'}"/></div>
-      <small>{{ groups.length ? '本月已报销 ' + paid.length + ' / ' + groups.length + ' 张' : '本月还没有挂票账单' }}</small>
+      <div class="recovery-totals"><span>当月回款 <b>{{money(received)}}</b></span><button class="link" @click="l.navigate('bills',false,'outstanding')">全部未到账 <b>{{money(outstanding)}}</b><Glyph name="right"/></button></div>
     </section>
-    <DailyLinesChart :days="summary.byDate" :end="Number(period.to.slice(-2))"/>
+    <RangeBars :days="summary.byDate" :period="period" :bills="measured"/>
     <CategoryPieChart :items="summary.byCategory" :total="summary.expenseFen"/>
     <section class="card recent">
       <header class="line"><h2>最近账单</h2><button class="link" @click="l.navigate('bills',true)">全部账单<Glyph name="right"/></button></header>
@@ -97,7 +110,7 @@ async function save(clear = false) {
   </div>
   <Sheet v-if="editing" title="每月支出预算" :busy="saving" @close="editing = false">
     <label class="field">预算金额（元）<input v-model="draft" autofocus inputmode="decimal" placeholder="0.00" @keydown.enter="save()"></label>
-    <small>每个月使用同一个预算，只计算支出。</small>
+    <small>每月使用同一个预算。按个人支出计算，到账后扣减原支出月份的已收回金额。</small>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <template #footer>
       <button v-if="l.budget != null" class="danger" :disabled="saving" @click="save(true)">清除预算</button>

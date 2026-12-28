@@ -1,3 +1,4 @@
+import { accounting } from "../domain/bills/accounting.ts"
 import type { Bill } from "../domain/model.ts"
 import { checkLinks } from "../domain/bills/allowance.ts"
 import { tripsFrom, claimsFrom, attachmentPath } from "../domain/bills/workflow.ts"
@@ -70,5 +71,6 @@ export function validateBackup(entries: readonly BackupEntry[]) {
     }
   }
   checkLinks(claims,bills,trips)
+  accounting(bills,invoices.value,claims)
   if (files.size || documents.size) throw new Error("备份含未知文件或索引不完整")
 }

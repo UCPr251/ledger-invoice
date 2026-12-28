@@ -3,8 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue"
 import { message, money, useLedger } from "@/app/ledger.ts"
 import { readInvoice, type InvoicePrefill } from "@/services/invoice-flow.ts"
 import { InvoiceMatches } from "@/domain/invoices/duplicates.ts"
-import {pendingMatches,similarBills,type Candidate} from "@/domain/bills/workflow.ts"
-import type { Bill, BillType, InvoiceMeta } from "@/domain/model.ts"
+import ProgressFields from "./ProgressFields.vue"
+import {draftProgress,pendingMatches,similarBills,type Candidate} from "@/domain/bills/workflow.ts"
+import type { Bill, BillType, InvoiceMeta, Progress } from "@/domain/model.ts"
 import type { InvoiceIndexRow } from "@/storage/normalize.ts"
 import type { BatchEntry } from "@/storage/repository.ts"
 import { addFen, parseYuanToFen } from "@/domain/money/money.ts"
@@ -14,7 +15,7 @@ import Sheet from "./Sheet.vue"
 import InvoicePreview from "./InvoicePreview.vue"
 import Glyph from "./Glyph.vue"
 
-interface Group { first: number, previous?: InvoiceIndexRow, reimbursed: boolean }
+interface Group { first: number, previous?: InvoiceIndexRow, progress: Progress|null }
 interface Draft {
   source: File
   invoice: InvoiceMeta
@@ -69,6 +70,8 @@ const summary = computed(() => {
   const totals = {income:0, expense:0}
   const linked=new Set<string>()
   for (const row of selected.value) {
+    const existing=row.group.previous
+    if (existing && (existing.progress?.state==="paid" || l.claimMap.has(existing.id))) return {problem:"第 "+row.index+" 项已到账或已纳入报销单，不能追加支出",totals}
     if (row.target && linked.has(row.target.id)) return {problem:"同一账单只能补一张票",totals}
     if (row.target) linked.add(row.target.id)
     try {
@@ -84,7 +87,7 @@ let closed = false
 onBeforeUnmount(() => { closed = true })
 onMounted(async () => {
   const matches = new InvoiceMatches<Group>()
-  for (const previous of l.invoices) matches.add(previous, {first:0,previous,reimbursed:previous.reimbursed})
+  for (const previous of l.invoices) matches.add(previous, {first:0,previous,progress:previous.progress})
   const {categories,rules,invoiceDate} = l
   for (const source of props.files) {
     const index = progress.value + 1
@@ -92,7 +95,7 @@ onMounted(async () => {
       const {invoice,prefill:info} = await readInvoice(source,categories,rules,true,invoiceDate)
       if (closed) return
       const existing = matches.find(invoice)
-      const group = existing ?? {first:index,reimbursed:false}
+      const group = existing ?? {first:index,progress:draftProgress()}
       matches.add(invoice,group)
       rows.value.push({
         index, source, invoice, info, group, type:"expense", duplicate:!!existing,
@@ -117,7 +120,7 @@ async function save() {
     if (l.error) throw new Error(l.error)
     if (tripId.value && !l.tripOptions[tripId.value]) throw new Error("行程已移除，请重新选择")
     const entries: BatchEntry[] = selected.value.map(row => ({
-      source:row.source, invoice:row.invoice, previous:row.group.previous, reimbursed:row.group.reimbursed,
+      source:row.source, invoice:row.invoice, previous:row.group.previous, progress:row.type==="expense" ? row.group.progress : null,
       original:row.target,
       bill: row.target ?? {
         ...(tripId.value?{tripId:tripId.value}:{}),
@@ -161,10 +164,8 @@ async function save() {
         <label class="field">金额（元）<input v-model="row.amount" inputmode="decimal" placeholder="请填含税金额" aria-label="金额（元）"></label>
         <label class="field">账单日<DateField v-model="row.date" label="账单日"/></label>
         <div class="field">类别<LedgerSelect v-model="row.category" label="类别" placeholder="未分类"/></div>
-        <div class="switches" :inert="l.claimMap.has(row.group.previous?.id || '')" role="group" aria-label="报销状态">
-          <button :aria-pressed="!row.group.reimbursed" @click="row.group.reimbursed=false">待报销</button>
-          <button :aria-pressed="row.group.reimbursed" @click="row.group.reimbursed=true">已报销</button>
-        </div>
+        <small v-if="row.group.previous && (l.claimMap.has(row.group.previous.id) || row.group.previous.progress?.state==='paid')" class="warn">已纳入报销单或已到账，不能追加支出。</small>
+        <ProgressFields v-else-if="row.type==='expense'" v-model="row.group.progress" compact/>
         <div class="switches" role="group" aria-label="收支类型">
           <button :aria-pressed="row.type==='expense'" @click="row.type='expense'">支出</button>
           <button :aria-pressed="row.type==='income'" @click="row.type='income'">收入</button>

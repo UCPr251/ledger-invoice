@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { describe,it } from "node:test"
 import {defaults,type Bill,type Claim,type Trip} from "../../src/domain/model.ts"
-import {attachmentPath,describeFile,pendingMatches,similarBills} from "../../src/domain/bills/workflow.ts"
+import {invoiceGroups} from "../../src/domain/invoices/register.ts"
+import {draftProgress,indexClaims,attachmentPath,describeFile,pendingMatches,similarBills} from "../../src/domain/bills/workflow.ts"
 import {zipLibrary,unzipLibrary} from "../../src/domain/invoices/export-pack.ts"
 import {BookLibrary} from "../../src/storage/books.ts"
 import {MemoryStorage} from "../../src/storage/memory.ts"
@@ -14,7 +15,7 @@ function entry(id:string, original?:Bill):BatchEntry {
   return {
     bill:original ?? {...bill,id,invoiceId:id,date:"2026-10-01"},
     invoice:{id,contentHash:id,invoiceNumber:id,fileName:id+".pdf",mime:"application/pdf",text:""},
-    source:new Blob(["invoice"]),reimbursed:false,original,
+    source:new Blob(["invoice"]),progress:draftProgress(),original,
   }
 }
 const claim:Claim={tripId:"",lines:[],allowancePaidFen:0,recordIncome:false,id:"c",name:"差旅费",invoiceIds:["a","b"],state:"submitted",requestedFen:4696,paidFen:0,submittedOn:"2026-10-20",paidOn:"",note:""}
@@ -24,7 +25,9 @@ describe("book features and trip workflow",()=>{
     const library=new BookLibrary(new MemoryStorage())
     const main=library.repository((await library.list())[0].id)
     const other=library.repository((await library.create("日用")).changed.id)
-    const flags={...defaults,trips:true,claims:true,matching:true}
+    assert.ok(Object.values(defaults).every(Boolean))
+    for (const repo of [main,other]) assert.deepEqual((await repo.loadSettings()).value.features,defaults)
+    const flags={...defaults,trips:false}
     await main.saveSettings({features:flags})
     await main.saveSettings({budgetFen:200,invoiceDate:"issue"})
     await other.saveSettings({features:{...defaults,invoices:false}})
@@ -64,7 +67,9 @@ describe("book features and trip workflow",()=>{
     assert.deepEqual((await other.loadInvoiceIndex()).claims,[paid])
     assert.deepEqual((await other.loadBills()).value,bills)
     assert.equal(new TextDecoder().decode((await other.readAttachment(attachments[1].id))!),"itinerary")
-    await other.changeClaim(null,paid)
+    await assert.rejects(other.changeClaim(null,paid),/撤销到账/)
+    await other.changeClaim(claim,paid)
+    await other.changeClaim(null,claim)
     await other.deleteBill(bill.id,bill.date,bills[0])
     assert.equal(await other.readAttachment(attachments[0].id),null)
     assert.ok(await repo.readAttachment(attachments[0].id))
@@ -76,15 +81,15 @@ describe("book features and trip workflow",()=>{
     await repo.saveInvoiceBatch([entry("a"),entry("b")])
     await repo.changeClaim(claim)
     await assert.rejects(repo.changeClaim({...claim,id:"other"}),/其他报销单/)
-    await assert.rejects(repo.setReimbursed(["a"],true),/状态不一致/)
+    await assert.rejects(repo.setProgress(["a"],null),/报销单/)
     await assert.rejects(repo.deleteBill("a","2026-10-01"),/报销单/)
     const paid:Claim={...claim,state:"paid",paidOn:"2026-10-26",paidFen:4200}
     await assert.rejects(repo.changeClaim({...paid,paidOn:"2026-10-19"},claim),/到账/)
     await repo.changeClaim(paid,claim)
-    assert.ok((await repo.loadInvoiceIndex()).value.every(r=>r.reimbursed))
+    assert.equal((await repo.loadInvoiceIndex()).claims[0].state,"paid")
     await assert.rejects(repo.changeClaim(null,claim),/已更改/)
     await repo.changeClaim({...claim,state:"returned"},paid)
-    assert.ok((await repo.loadInvoiceIndex()).value.every(r=>!r.reimbursed))
+    assert.equal((await repo.loadInvoiceIndex()).claims[0].state,"returned")
     assert.equal((await repo.loadBills()).value.length,2)
   })
 
@@ -94,28 +99,20 @@ describe("book features and trip workflow",()=>{
     await repo.saveInvoiceBatch([entry("a"),entry("b"),entry("c")])
     const paid:Claim={...claim,state:"paid",paidOn:"2026-10-26",paidFen:4200}
     await repo.changeClaim(paid)
-    const path="invoices/index.json"
-    const raw=await port.read(path) as {invoices:{id:string,reimbursed:boolean}[]}
-    raw.invoices.find(r=>r.id==="b")!.reimbursed=false
-    await port.write(path,raw)
     const writes=port.writes.length
-    const entries=await repo.readLibraryEntries()
-    const saved=entries.find(e=>e.path===path)?.payload as typeof raw
-    assert.equal(saved.invoices.find(r=>r.id==="b")?.reimbursed,true)
-    assert.equal(((await port.read(path)) as typeof raw).invoices.find(r=>r.id==="b")?.reimbursed,false)
     const current=await repo.loadInvoiceIndex()
-    assert.deepEqual(current.issues,[])
-    assert.deepEqual(current.value.filter(r=>r.reimbursed).map(r=>r.id).sort(),["a","b"])
-    await assert.rejects(repo.setReimbursed(["c","b"],false),/报销单/)
-    await assert.rejects(repo.changeClaim({...paid,id:"other"}),/已报销/)
+    const owners=indexClaims(current.claims).byInvoice
+    const bills=(await repo.loadBills()).value
+    assert.deepEqual(invoiceGroups(bills,current.value,{from:"",to:""},"paid","",owners).map(r=>r.invoice.id).sort(),["a","b"])
+    assert.ok(current.value.every(r=>r.progress?.state==="draft"))
+    await assert.rejects(repo.setProgress(["c","b"],null),/报销单/)
+    await assert.rejects(repo.changeClaim({...paid,id:"other"}),/其他报销单/)
     assert.equal(port.writes.length,writes)
-    await repo.setReimbursed(["c"],true)
-    const stored=await port.read(path) as typeof raw
-    assert.ok(stored.invoices.every(r=>r.reimbursed))
+    await repo.setProgress(["c"],{...draftProgress(),state:"paid" as const,submittedOn:"2026-12-05",paidOn:"2026-12-06"})
     await repo.changeClaim({...claim,state:"returned"},paid)
-    assert.deepEqual((await repo.loadInvoiceIndex()).value.filter(r=>r.reimbursed).map(r=>r.id),["c"])
+    assert.deepEqual((await repo.loadInvoiceIndex()).value.filter(r=>r.progress?.state==="paid").map(r=>r.id),["c"])
     await assert.rejects(repo.changeClaim({...claim,id:"duplicate",invoiceIds:["a","a"]}),/其他报销单/)
-    await assert.rejects(repo.setReimbursed(["a","c"],true),/报销单/)
+    await assert.rejects(repo.setProgress(["a","c"],null),/报销单/)
   })
 
   it("rejects stale or double matches and rolls back all new files on a failed write",async()=>{
