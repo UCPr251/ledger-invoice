@@ -136,7 +136,7 @@ async function save() {
         <LedgerSelect :model-value="draft.tripId" label="关联行程" placeholder="不关联行程" :options="l.tripOptions" @update:model-value="pickTrip"/>
         <small v-if="trip">{{trip.from}} 至 {{trip.to}} · {{tripDays(trip)}} 天</small>
       </div>
-      <label class="field">报销单名称<input v-model="draft.name" maxlength="96" placeholder="例如，12 月昆明差旅费"></label>
+      <label class="field">报销单名称<input v-model="draft.name" maxlength="96" placeholder="例如，12 月重庆差旅费"></label>
       <div class="work-figures">
         <div>发票费用<b>{{money(invoiceAmount)}}</b></div>
         <div>无票费用<b>{{totals?money(totals.total):'待填写'}}</b></div>

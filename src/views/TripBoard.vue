@@ -91,11 +91,11 @@ async function save() {
   <Sheet v-if="draft" :title="deleting?'删除行程':original?'编辑行程':'新建行程'" :busy="busy" @close="draft=undefined">
     <p v-if="deleting">确定删除「{{draft.name}}」？仍有关联账单或报销单时无法删除。</p>
     <template v-else>
-      <label class="field">行程名称<input v-model="draft.name" autofocus placeholder="例如，昆明项目验收" maxlength="64"></label>
+      <label class="field">行程名称<input v-model="draft.name" autofocus placeholder="例如，重庆项目验收" maxlength="64"></label>
       <div class="pair"><label class="field">出发日<DateField v-model="draft.from" label="出发日"/></label>
         <label class="field">返回日<DateField v-model="draft.to" label="返回日"/></label></div>
       <label class="field">项目或备注<input v-model="draft.note" placeholder="选填"></label>
-      <small>以账单选择的行程为准。出发前预订、返回后补记的费用也能计入。</small>
+      <small>账单关联行程后，可按行程管理账单、发票和报销单。</small>
     </template>
     <template #footer>
       <p v-if="error" class="error">{{ error }}</p>

@@ -56,6 +56,6 @@ function subtotal(row:LineInput) {
       <button @click="lines.push({kind:'expense',name:'',amount:'',billId:'',note:'',days:''})"><Glyph name="plus"/>其他费用</button>
     </div>
     <LedgerSelect v-if="available.length" model-value="" label="关联无票支出" placeholder="关联已记的无票支出" :options="options" @update:model-value="link"/>
-    <small>差补按半天计算。其他费用只计入报销单，已记账的支出直接关联即可。待补票账单请先补票或取消标记。</small>
+    <small>差补可算半天。其他费用只计入报销单，已记账的支出直接关联即可。待补票账单请先补票或取消标记。</small>
   </div>
 </template>

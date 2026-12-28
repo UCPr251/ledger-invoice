@@ -10,8 +10,8 @@ const saving = ref(false), error = ref("")
 const switches = [
   {key:"invoices",name:"发票功能",icon:"invoices",text:"挂票记账、发票识别、报销状态和导出。关闭后保留已有发票，普通附件仍可使用。"},
   {key:"claims",name:"报销单",icon:"bills",text:"独立页面管理发票、差补和无票费用，查看填报统计并导出整单发票。"},
-  {key:"matching",name:"待补票匹配",icon:"link",text:"先记支出再补票，导入时推荐可关联的已有账单。"},
-  {key:"trips",name:"出差行程",icon:"trips",text:"跨月归集差旅费用，可按行程筛选和导出发票。"},
+  {key:"matching",name:"待补票匹配",icon:"link",text:"先记支出再补票，导入时自动推荐可关联的已有账单。"},
+  {key:"trips",name:"出差行程",icon:"trips",text:"跨月归集差旅费用。账单关联行程后，可按行程管理账单、发票和报销单。"},
   {key:"similar",name:"相似账单提醒",icon:"search",text:"新增时提醒日期和金额相近的已有记录，仍可继续保存。"},
 ] as const
 function locked(key:keyof Features) { return !l.features.invoices && (key==="claims" || key==="matching") }

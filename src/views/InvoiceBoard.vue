@@ -72,7 +72,7 @@ async function confirmChange() {
       <label class="search"><Glyph name="search"/><input v-model="text" type="search" aria-label="搜索发票" placeholder="文件名、发票号码或账单备注"></label>
     </div>
     <small v-if="tab==='missing'">点击账单补票，或使用「挂票记账」识别后选择待补票记录。</small>
-    <small v-else>按账单日期筛选，同一张票只列一次。金额为筛选内的账单合计。{{l.claiming ? "已关联报销单的票由报销单统一更新状态。" : ""}}</small>
+    <small v-else>按账单日期筛选，同一张发票只列一次。金额为筛选内的账单合计。{{l.claiming ? "已关联报销单的票由报销单统一更新状态。" : ""}}</small>
   </section>
   <section v-if="tab==='missing' && l.matching" class="card records">
     <BillRows :bills="missing" full-date/>
@@ -112,7 +112,7 @@ async function confirmChange() {
   <div v-else class="card empty"><Glyph name="invoices"/>{{ l.invoices.length ? '没有符合条件的发票' : '用「挂票记账」导入第一张发票' }}</div>
   <InvoicePreview v-if="preview" :file="preview" @close="preview = undefined"/>
   <Sheet v-if="pendingChange" title="修改报销状态" :busy="busy" @close="pendingChange = undefined">
-    <p>将 {{ pendingChange.ids.length }} 张发票标为「{{ pendingChange.paid ? '已报销' : '待报销' }}」？同一发票关联的所有账单都会同步显示，包括其他月份的账单。</p>
+    <p>将 {{ pendingChange.ids.length }} 张发票标为「{{ pendingChange.paid ? '已报销' : '待报销' }}」？同一发票关联的所有账单都会同步修改状态。</p>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
     <template #footer><button :disabled="busy" @click="pendingChange = undefined">取消</button><button class="primary" :disabled="busy" @click="confirmChange">确认修改</button></template>
   </Sheet>
