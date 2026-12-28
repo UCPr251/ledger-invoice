@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.6.0
+
+- Give reimbursement requests a dedicated tab, with direct links from trips and invoice previews.
+- Show per-request category totals, daily routes, invoice references, allowances and settlement differences. Copy the figures into a travel expense form.
+- Export all invoices for one request as a merged PDF or ZIP of originals.
+- Keep invoice status aligned with the owning request and warn about a possible duplicate allowance income.
+- Cache reverse links in memory per book. No data migration is required from 0.5.1.
+
 ## v0.5.1
 
 - Keep the expanded invoice list visible in long reimbursement forms and fit the search field within the dialog.

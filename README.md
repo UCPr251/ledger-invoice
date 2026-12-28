@@ -21,13 +21,19 @@ Select the book name in the upper left to create, switch, rename or delete books
 - **发票** filters by bill dates and reimbursement status. Matching invoices are selected by default. Review the selection to export a merged PDF, download a ZIP of originals or change the reimbursement status in bulk. Exporting leaves the status unchanged.
 - **管理** includes the category tree, SVG library, matching rules, a rule tester and complete backup and restore. Matching tries global rules first, followed by category patterns and category names.
 
-A new invoice starts as pending. All entries linked to it share one status. You can change it in the bill editor and save or cancel the change. The selected date range limits the sum of linked amounts. Each original is exported once. Entries without invoices do not appear in the reimbursement list. Changing invoice status alone leaves income and spending unchanged.
+A new invoice starts as pending. All entries linked to it share one status. You can change an independent invoice in the bill editor. For an invoice linked to a reimbursement request, update the request instead. The selected date range limits the sum of linked amounts. Each original is exported once. Entries without invoices do not appear in the reimbursement list. Changing invoice status alone leaves income and spending unchanged.
 
 ## Optional features
 
 Use **管理 → 功能** to configure each book. Invoices and similar-entry warnings are on by default. Enable trips, reimbursement requests and matching to bills that still need an invoice for a travel book. Turn invoices off for everyday use. Existing data stays in the book. Each entry may link one invoice and multiple separate attachments.
 
 Trips group expenses across months and link to filtered bills and exports. Match an imported PDF to an existing expense with **补到此笔** to keep the recorded amount, date and attachments. Requests track submission, returns and settlement with differences between requested and received amounts. Settling marks linked invoices as reimbursed. Click a trend bar to filter dates or a ring segment to filter a category.
+
+### Reimbursement requests
+
+Enable **报销单** to show a dedicated tab. Creating a request from a trip opens its detail view. Review expense categories, day-by-day routes, allowance calculations, the requested total in Chinese uppercase numerals and any settlement difference. **复制填报数据** copies a tab-separated summary with dated expenses.
+
+Use **导出发票** on a request to merge its invoices into a PDF or save all originals as a ZIP. Invoice filters have no effect on the export. Each invoice may belong to one request. Click a linked request on a trip or invoice to view it. Reversing settlement returns linked invoices to pending status.
 
 ### Travel allowances
 
