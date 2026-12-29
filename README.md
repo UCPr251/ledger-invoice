@@ -2,7 +2,7 @@
 
 [中文使用说明](./README.zh-CN.md)
 
-Record income and expenses, attach invoices, and track business travel reimbursements in SiYuan 3.9.1 or later. The interface is in Chinese. No document setup is required.
+Record income and expenses, attach invoices, and track business travel reimbursements in SiYuan 3.9.1 or later. The interface is in Chinese.
 
 ![Monthly overview](./preview.png)
 
@@ -10,7 +10,13 @@ Mobile views with sample data · [Overview](./asset/mobile.png) · [Invoices](./
 
 ## Getting started
 
-Extract the contents of `package.zip` directly into `data/plugins/ledger-invoice/` in your SiYuan workspace. Reload SiYuan and enable the plugin. Open the wallet icon in the Windows toolbar or Android sidebar. Keep `pdf.worker.min.mjs` alongside `index.js`, `index.css` and `plugin.json`.
+1. Search for `ledger-invoice` or 账票本 in SiYuan's plugin marketplace. If the listing isn't visible yet, download [the latest package.zip](https://github.com/UCPr251/ledger-invoice/releases/latest/download/package.zip) and choose **Install local package** under **Downloaded**.
+2. Check that the author is `UCPr251`, install and enable the plugin, then open the wallet icon in the Windows toolbar or Android sidebar.
+3. Your first book is created automatically. Choose **记一笔** to record a transaction or **挂票记账** to import invoices.
+
+PDF parsing runs inside the SiYuan client without a third-party recognition service. Bills, extracted text, original invoices and attachments are stored in the workspace and can sync with it. Keep exported invoices and backups private.
+
+For manual installation, extract `package.zip` directly into `data/plugins/ledger-invoice/` in your SiYuan workspace. Keep `pdf.worker.min.mjs` alongside `index.js`, `index.css` and `plugin.json`. Reload SiYuan and enable the plugin.
 
 Select the book name in the upper left to create, switch, rename or delete books. Deleting a book requires confirmation and removes its files. At least one book must remain. Each new book has separate bills, invoices, reimbursement status, categories, custom icons, rules, budget and preferences. Each device remembers its own selection. Backup and restore apply only to the current book.
 
@@ -93,11 +99,11 @@ Select **选择备份** to validate the archive. Verify the target name before c
 
 The synced catalog `books.json` stores book names and IDs under `data/storage/petal/ledger-invoice/`. Each book has its own `books/<id>/` directory. Bills are stored by month, amounts use integer fen, and original files are stored separately. Wait for sync to finish before switching devices. Use **管理 → 刷新数据** for a manual refresh.
 
-Upgrading from versions 0.8.0 through 0.11.2 to 0.12.0 requires no data conversion. Existing requests without an explicit period reserve their costs and allowances without setting a cutoff. Update all devices before editing multiple segments of the same allowance on one trip. Data and backups from before 0.8.0 need separate conversion. Keep copies of your old plugin and data before upgrading.
+Upgrading from versions 0.8.0 through 0.12.0 to 1.0.0 requires no data conversion. Existing requests without an explicit period reserve their costs and allowances without setting a cutoff. Update all devices before editing multiple segments of the same allowance on one trip. Data and backups from before 0.8.0 need separate conversion. Keep copies of your old plugin and data before upgrading.
 
 ## Development
 
-Use Node.js 24 or later and the pnpm version specified in `package.json`. See the [changelog](./CHANGELOG.md) and [license](./LICENSE).
+Use Node.js 24 or later and the pnpm version specified in `package.json`. See the [changelog](./CHANGELOG.md). The project uses [PolyForm Noncommercial 1.0.0](./LICENSE). See the [third-party notices](./THIRD_PARTY_NOTICES.md) and `DEPENDENCIES.md` in the release archive for the licenses of upstream projects and bundled dependencies.
 
 - Install dependencies with `pnpm install --frozen-lockfile`.
 - Run `pnpm demo` to open an isolated preview at `/test/preview/`. Refresh to reset the sample books and PDFs. Use `?empty` for a new book or `?mobile&dark` with a phone-sized viewport to check dark mode.

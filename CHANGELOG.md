@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.0
+
+账票本首个正式版，支持思源 **3.9.1 及以上版本**。
+
+- **工作与生活分开记**。不同账本独立保存收支、预算、类别和设置，可分别开启发票、行程与报销功能。
+- **挂票和补票**。批量导入 PDF，逐张核对发生日、价税合计、建议类别和路线。重复发票默认跳过，可将迟开的票补到原账单。
+- **差旅报销**。支持多行程合并、长期出差分批报销、无票支出和分段差补。按报销单导出 PDF 或 ZIP，跟踪提交、退回和到账。
+- **查看收支**。在本月、账单和行程切换实际收支与个人收支，区分垫付和自付费用。
+
+本版完善了中文集市说明、安装指引和第三方许可声明。0.8.0 至 0.12.0 可直接升级，账本和备份格式不变。建议升级前分别备份各账本。
+
+**English** — The first stable release supports multiple books, local PDF invoice parsing, travel allowances, reimbursement tracking and PDF or ZIP exports. The interface is in Chinese. Version 1.0.0 uses the same data format as 0.12.0.
+
 ## v0.12.0
 
 - Switch between cash and personal totals in the same place on the month, bills and trips pages. The budget continues to use personal spending.

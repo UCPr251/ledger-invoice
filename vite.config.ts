@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL(".", import.meta.url))
 const worker = "pdf.worker.min.mjs"
 const workerSource = "node_modules/pdfjs-dist/build/" + worker
 const targets = [
-  { src: [pluginInfo.icon, pluginInfo.preview, "README*.md", "plugin.json", "LICENSE", "CHANGELOG.md"], dest: "." },
+  { src: [pluginInfo.icon, pluginInfo.preview, "README*.md", "plugin.json", "LICENSE", "THIRD_PARTY_NOTICES.md", "CHANGELOG.md"], dest: "." },
   { src: "asset/*.png", dest: "asset", rename: { stripBase: true as const } },
   { src: "src/i18n/*.json", dest: "i18n", rename: { stripBase: true as const } },
   { src: workerSource, dest: ".", rename: { stripBase: true as const } },
@@ -48,6 +48,7 @@ export default defineConfig(({ mode, command }) => {
     build: {
       outDir: watch ? devDir : "./dist",
       emptyOutDir: !watch,
+      license: watch ? false : { fileName: "DEPENDENCIES.md" },
       minify: !watch,
       lib: { entry: resolve(root, "src/index.ts"), formats: ["cjs"], cssFileName: "index" },
       rolldownOptions: {

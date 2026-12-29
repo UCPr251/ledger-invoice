@@ -2,7 +2,7 @@
   "name": "ledger-invoice",
   "author": "UCPr251",
   "url": "https://github.com/UCPr251/ledger-invoice",
-  "version": "0.12.0",
+  "version": "1.0.0",
   "minAppVersion": "3.9.1",
   "disabledInPublish": true,
   "backends": [
@@ -14,17 +14,20 @@
   "displayName": {
     "default": "Ledger Invoice",
     "en": "Ledger Invoice",
-    "zh-CN": "账票本"
+    "zh-CN": "账票本",
+    "zh-TW": "帳票本"
   },
   "description": {
     "default": "Manage personal budgets, invoices, business trips and reimbursements in separate SiYuan ledgers.",
     "en": "Manage personal budgets, invoices, business trips and reimbursements in separate SiYuan ledgers.",
-    "zh-CN": "分账本记收支和预算，批量识别发票，按行程核算差补、跟踪报销，整单导出 PDF 或 ZIP。"
+    "zh-CN": "分账本记收支和预算，批量识别发票，按行程核算差补、跟踪报销，整单导出 PDF 或 ZIP。",
+    "zh-TW": "分帳本記收支和預算，批次辨識發票，按行程核算差旅補貼、追蹤報銷，整單匯出 PDF 或 ZIP。"
   },
   "readme": {
-    "default": "README.md",
+    "default": "README.zh-CN.md",
     "en": "README.md",
-    "zh-CN": "README.zh-CN.md"
+    "zh-CN": "README.zh-CN.md",
+    "zh-TW": "README.zh-CN.md"
   },
   "icon": "icon.png",
   "preview": "preview.png",

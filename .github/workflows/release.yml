@@ -51,9 +51,29 @@ jobs:
       - name: Build for production
         run: pnpm build
 
+      - name: Prepare release notes
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from "node:fs"
+          const { GITHUB_REF_NAME: tag, GITHUB_REPOSITORY: repo } = process.env
+          const base = "https://github.com/" + repo
+          const section = readFileSync("CHANGELOG.md", "utf8").split(/^## /m)
+            .find(part => part.split("\n", 1)[0].trim() === tag)
+          const links = [
+            "[下载 package.zip](" + base + "/releases/download/" + tag + "/package.zip)",
+            "[中文说明](" + base + "/blob/" + tag + "/README.zh-CN.md)",
+            "[English guide](" + base + "/blob/" + tag + "/README.md)",
+            "[更新记录](" + base + "/blob/" + tag + "/CHANGELOG.md)",
+          ]
+          const notes = section?.slice(tag.length).trim() || "账票本 " + tag
+          writeFileSync("release-notes.md", notes + "\n\n" + links.join(" · ") + "\n")
+          NODE
+
       - name: Release
         uses: ncipollo/release-action@v1
         with:
+          name: 账票本 ${{ github.ref_name }}
+          bodyFile: "release-notes.md"
           allowUpdates: true
           artifactErrorsFailBuild: true
           artifacts: "package.zip"
