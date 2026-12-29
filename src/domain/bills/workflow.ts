@@ -25,7 +25,8 @@ function records<T extends Trip | Claim>(raw:unknown, label:string, validate:(ro
 export function tripsFrom(raw:unknown) {
   const names = new Set<string>()
   return records<Trip>(raw,"行程",row=>{
-    if (!validDate(row.from) || !validDate(row.to) || row.from > row.to) throw new Error("请核对行程起止日期")
+    if (!validDate(row.from) || row.to!==undefined && row.to!=="" && (!validDate(row.to) || row.from>row.to))
+      throw new Error("请核对行程起止日期")
     if ([row.origin,row.destination].some(value=>value!==undefined && typeof value!=="string")) throw new Error("请核对行程出发地和目的地")
     if (names.has(row.name)) throw new Error("已有同名行程")
     names.add(row.name)
@@ -62,7 +63,9 @@ export function claimsFrom(raw:unknown,index:readonly {id:string,progress:Progre
     if (!Object.hasOwn(stages,row.state) || !Array.isArray(row.trips) || !Array.isArray(row.invoiceIds) ||
         !Array.isArray(row.lines) || typeof row.recordIncome!=="boolean") throw new Error("报销单信息不完整")
     tripsFrom(row.trips)
-    for (const t of row.trips) if (t.period!==undefined) {
+    for (const t of row.trips) {
+      if (t.to ? t.asOf!==undefined : !t.asOf || !validDate(t.asOf)) throw new Error(t.name+" · 请核对行程快照日期")
+      if (t.period===undefined) continue
       const error=periodError(t,t.period)
       if (error) throw new Error(t.name+" · "+error)
     }

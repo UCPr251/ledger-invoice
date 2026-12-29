@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.10.0
+
+- Leave a return date blank, track the trip through the local day and record the actual return from the trip card.
+- Default new reimbursement periods to today for ongoing trips. Refresh eligibility at midnight and on resume.
+- Preserve saved periods and amounts when a trip ends. Review an earlier return before updating a draft.
+
 ## v0.9.0
 
 - Split long trips into inclusive reimbursement periods and continue from the day after each trip's last cutoff.

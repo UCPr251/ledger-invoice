@@ -20,6 +20,7 @@ export function calendarPlan(trips:readonly ClaimTrip[],lines:readonly LineInput
       calendar.set(day,state)
     }
   }
+  if (!calendar.size) throw new Error("尚未到出发日，没有可选的差补日期")
   return {calendar,chosen}
 }
 
@@ -79,7 +80,7 @@ export function resizeAllowances(lines:readonly LineInput[],old:ClaimTrip,next:C
     const dates:DayUnits={}
     const available=remainingDates(current,line.name,used,rows.filter(r=>r!==line))
     for (const [day,left] of Object.entries(available)) {
-      const count=Math.min(days.get(day) ?? 2,left)
+      const count=Math.min(days.get(day) ?? (next.period ? 2 : 0),left)
       if (count===1 || count===2) dates[day]=count
     }
     rows[i]={...line,dates}

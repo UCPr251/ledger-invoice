@@ -78,7 +78,8 @@ export interface Trip {
   origin?: string
   destination?: string
   from: string
-  to: string
+  /** 未填返回日的行程持续进行，今天只用于计算，不回写。 */
+  to?: string
   note: string
 }
 
@@ -89,6 +90,8 @@ export interface ClaimPeriod {
 
 /** 手选费用可以只关联行程。分期申请另外保存本次区间，保留完整行程快照。 */
 export interface ClaimTrip extends Trip {
+  /** 进行中行程的快照日，单独选票时也要固定日历范围。 */
+  asOf?:string
   period?:ClaimPeriod
 }
 

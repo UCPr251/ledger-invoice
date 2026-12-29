@@ -1,4 +1,4 @@
-import {periodText,periodTrip} from "./claim-period.ts"
+import {periodText,periodTrip,tripDates} from "./claim-period.ts"
 import type {Bill,Category,Claim,ClaimTrip} from "../model.ts"
 import {addFen,formatFen} from "../money/money.ts"
 import {uppercaseYuan} from "../money/uppercase.ts"
@@ -144,7 +144,7 @@ export function claimText(claim:Claim,report:ReturnType<typeof claimReport>,tota
     rows.push(["行程","路线","本次报销区间","本期天数","完整行程","有票支出","无票支出","补贴","费用小计","申请分摊",...(claim.state==="paid"?["实际到账"]:[]),"项目或备注"])
     for (const row of totals.values()) {
       const t=row.trip
-      rows.push([label(row.id),t?tripRoute(t):"",t?periodText(t):"",t?tripDays(periodTrip(t))+" 天":"",t?t.from+" 至 "+t.to:"",
+      rows.push([label(row.id),t?tripRoute(t):"",t?periodText(t):"",t?tripDays(periodTrip(t))+" 天":"",t?tripDates(t):"",
         ...[row.invoiceFen,row.expenseFen,row.allowanceFen,row.totalFen,row.requestedFen].map(formatFen),
         ...(claim.state==="paid"?[formatFen(row.paidFen)]:[]),t?.note || ""])
     }

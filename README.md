@@ -39,6 +39,12 @@ Enable **报销单** to show a dedicated tab. Creating a request from a trip ope
 
 Use **导出发票** on a request to merge its invoices into a PDF or save all originals as a ZIP. Invoice filters have no effect on the export. Each invoice may belong to one request. Click a linked request on a trip or invoice to view it. Open a request from the bill editor without losing your draft. Select invoices and click **建报销单** to start a request. Click the trip name in the request to view the trip. Reverse settlement before deleting a request or removing expenses.
 
+### Trips without a known return date
+
+Leave **返回日** blank on a new trip or use **清空返回日** when editing an existing trip. Once the trip starts, it appears under **进行中**. New requests default to the local date, even when claiming multiple trips. Check estimated allowances if you select a future cutoff. Saved requests keep their dates.
+
+Use **结束行程** on the trip card to record the actual return date. You can still claim remaining days and file late expenses. For an early return, review the original draft under **调整行程 → 更新已修改的行程信息** before saving any changes.
+
 ### Claiming part of a long trip
 
 - Open **行程 → 生成报销单**, then set the inclusive start and end dates. Use **截至年底** to end on December 31. The original travel dates stay intact. For combined requests, expand each trip to set its own dates.
@@ -59,7 +65,7 @@ By default each settlement records the actual allowance as separate income for e
 
 ## Storage
 
-Upgrading from 0.8.0 to 0.9.0 requires no data conversion. Existing requests without an explicit period reserve their costs and allowances without setting a cutoff. Update all devices before editing period-based requests.
+Upgrading from 0.8.0 or 0.9.0 to 0.10.0 requires no data conversion. Existing requests without an explicit period reserve their costs and allowances without setting a cutoff. Update all devices before editing open trips or period-based requests.
 
 Version 0.8.0 changes the catalog, trip, reimbursement and backup formats. Older storage and backups require separate conversion. The plugin stores each book under `data/storage/petal/ledger-invoice/books/<id>/`. Keep a copy of your old plugin and data before upgrading. The plugin does not migrate previous directories automatically. The synced `books.json` catalog contains book names and IDs. Amounts use integer fen. Let workspace sync finish before switching devices. Removing the last link to an invoice also removes its original file. Back up your ledger before confirming a full restore, which replaces the current book.
 

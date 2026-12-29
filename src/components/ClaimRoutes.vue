@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,ref} from "vue"
 import {money,useLedger} from "@/app/ledger.ts"
-import {inScope,periodText} from "@/domain/bills/claim-period.ts"
+import {inScope,periodText,tripDates} from "@/domain/bills/claim-period.ts"
 import type {Bill,ClaimPeriod,ClaimTrip} from "@/domain/model.ts"
 import type {InvoiceGroup} from "@/domain/invoices/register.ts"
 import type {InvoiceIndexRow} from "@/storage/normalize.ts"
@@ -26,7 +26,8 @@ interface Expense {bill:Bill,receipt?:InvoiceGroup,on:boolean,blocked:boolean}
 
 const reviews=computed(()=>{
   const result=new Map(props.trips.map(trip=>[trip.id,{
-    trip,expenses:[] as Expense[],extras:[] as LineInput[],amount:0,missing:0,incomplete:false,
+    trip,dates:routeDates(trip),change:changedReturn(trip),
+    expenses:[] as Expense[],extras:[] as LineInput[],amount:0,missing:0,incomplete:false,
   }]))
   if (!result.size) return result
   const receipts=new Map(props.options.map(g=>[g.invoice.id,g]))
@@ -53,6 +54,15 @@ const reviews=computed(()=>{
   }
   return result
 })
+function routeDates(trip:ClaimTrip) {
+  if (trip.to || props.locked || props.supplement || l.tripMap.get(trip.id)?.to) return tripDates(trip)
+  return trip.from+" 出发 · 进行中"
+}
+function changedReturn(trip:ClaimTrip) {
+  const live=l.tripMap.get(trip.id)
+  if (props.locked || !live || (live.to || "")===(trip.to || "")) return ""
+  return live.to ? "行程返回日已改为 "+live.to : "行程已改为进行中"
+}
 function subtotal(line:LineInput) {
   try {return money(lineAmount(parseLine(line)))} catch {return "待填写"}
 }
@@ -62,12 +72,13 @@ function subtotal(line:LineInput) {
     <button class="scope-trip" :aria-expanded="open.has(row.trip.id)" @click="toggle(row.trip.id)">
       <span class="grow">
         <b>{{tripLabel(row.trip)}}</b>
-        <small>{{row.trip.from}} 至 {{row.trip.to}}{{row.missing?' · 待补票 '+row.missing+' 笔':''}}</small>
+        <small>{{row.dates}}{{row.missing?' · 待补票 '+row.missing+' 笔':''}}</small>
         <small v-if="row.trip.period && (locked || supplement || trips.length>1)">本期 {{periodText(row.trip)}}</small>
       </span>
       <strong>{{row.incomplete?'待核对':money(row.amount)}}</strong>
       <Glyph name="down"/>
     </button>
+    <small v-if="row.change" class="warn">{{row.change}}，本单仍保留原日期。可在「调整行程」勾选「更新已修改的行程信息」。</small>
     <ClaimPeriodFields v-if="row.trip.period && !locked && !supplement" v-show="trips.length===1 || open.has(row.trip.id)"
       :trip="row.trip" :until="until.get(row.trip.id)" :multiple="trips.length>1"
       @apply="(id,p)=>emit('period',id,p)" @error="(id,error)=>emit('error',id,error)"/>

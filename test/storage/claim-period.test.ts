@@ -13,7 +13,7 @@ import {unzipLibrary,zipLibrary} from "../../src/domain/invoices/export-pack.ts"
 import {BookLibrary} from "../../src/storage/books.ts"
 import {MemoryStorage} from "../../src/storage/memory.ts"
 
-const trip:Trip={id:"trip",name:"驻场",origin:"重庆",destination:"昆明",from:"2026-09-06",to:"2027-02-01",note:""}
+const trip={id:"trip",name:"驻场",origin:"重庆",destination:"昆明",from:"2026-09-06",to:"2027-02-01",note:""} satisfies Trip
 const end="2026-12-31", start="2027-01-01"
 const first=withPeriod(trip,{from:trip.from,to:end})
 const second=withPeriod(trip,{from:start,to:trip.to})

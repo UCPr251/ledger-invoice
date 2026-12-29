@@ -1,4 +1,5 @@
 import { accounting, metricBills } from "@/domain/bills/accounting.ts"
+import { useLocalDay } from "./local-day.ts"
 import type { ClaimEditorOptions } from "./claim-draft.ts"
 import { claimAdditions, planClaimTrips, supplementTrips } from "@/domain/bills/claim-costs.ts"
 import { tripTotals } from "@/domain/bills/claim-report.ts"
@@ -28,6 +29,7 @@ export function message(e: unknown) {
 
 export function createLedger(repo: LedgerRepository, bookName: () => string, saveFile?: SaveFile) {
   const page = ref<Page>("month")
+  const today = useLocalDay()
   const month = ref(currentMonthKey())
   const period = ref({ from: "", to: "" })
   const features = shallowRef<Features>({...defaults})
@@ -76,7 +78,7 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
       claimEditor.value={routes,supplementOf:source.supplementOf ?? [source.id]}
       return
     }
-    const {routes,supplementOf}=planClaimTrips(trips,claimIndex.value)
+    const {routes,supplementOf}=planClaimTrips(trips,claimIndex.value,today.value)
     claimEditor.value={routes,supplementOf}
   }
   const budget = ref<number | null>(null)
@@ -223,7 +225,7 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
     setTimeout(() => URL.revokeObjectURL(url), 60000)
   })
   return reactive({
-    repo: markRaw(repo), bookName: computed(bookName), page, month, period, status, bills, categories, rules, icons, invoices, budget, ready, error,
+    repo: markRaw(repo), bookName: computed(bookName), page, today, month, period, status, bills, categories, rules, icons, invoices, budget, ready, error,
     editor, batchFiles, invoiceDate, importing, toast, notify, navigate, refresh, refreshLocal, close, edit, recognize, saved, download,
     features, claims, trips, tripId, allowance, claimEditor, showClaim, claimId,
     claimIndex, claimBills, groups, pending, tripMap, peekClaimId, usage, contributions, additions, claimTrips,
@@ -232,7 +234,7 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
     matching: computed(()=>features.value.invoices && features.value.matching),
     claiming: computed(()=>features.value.invoices && features.value.claims),
     claimMap:computed(()=>claimIndex.value.byInvoice),
-    tripOptions: computed(()=>Object.fromEntries(trips.value.map(t=>[t.id,tripLabel(t)])) as Record<string,string>),
+    tripOptions: computed(()=>Object.fromEntries(trips.value.map(t=>[t.id,tripLabel(t)+(t.to?"":t.from>today.value?" · 待出发":" · 进行中")])) as Record<string,string>),
     categoryMap: computed(() => new Map(categories.value.map(item => [item.id, item]))),
     invoiceMap: computed(() => new Map(invoices.value.map(item => [item.id, item]))),
     dispose() { ++sequence; close(); clearTimeout(timer) },

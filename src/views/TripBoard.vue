@@ -2,7 +2,7 @@
 import {computed,ref,shallowRef} from "vue"
 import {message,money,useLedger} from "@/app/ledger.ts"
 import {stages} from "@/domain/bills/workflow.ts"
-import {localToday} from "@/domain/bills/dates.ts"
+import {nextDate,validDate} from "@/domain/bills/dates.ts"
 import {addFen} from "@/domain/money/money.ts"
 import {sumLines} from "@/domain/bills/allowance.ts"
 import {byDeparture,planAllowances,tripDays,tripLabel,tripRoute,tripSpan} from "@/domain/bills/trip-days.ts"
@@ -14,8 +14,18 @@ import DateField from "@/components/DateField.vue"
 import Glyph from "@/components/Glyph.vue"
 
 const l=useLedger()
-const draft=ref<Trip>(), original=shallowRef<Trip>()
-const error=ref(""), busy=ref(false), deleting=ref(false)
+const draft=ref<Trip & {to:string}>(), original=shallowRef<Trip>()
+const ending=ref(false), deleting=ref(false)
+const error=ref(""), busy=ref(false)
+const cutoff=computed(()=>original.value && l.claimIndex.until.get(original.value.id))
+const dateIssue=computed(()=>{
+  const trip=draft.value
+  if (!trip || deleting.value) return ""
+  if (!validDate(trip.from)) return "请填写出发日"
+  if (trip.to && (!validDate(trip.to) || trip.to<trip.from)) return "返回日不能早于出发日"
+  if (ending.value && (!trip.to || trip.to>l.today)) return "请选择截至今天的实际返回日"
+  return ""
+})
 const search=ref("")
 const merging=ref(false), checked=ref<string[]>([])
 const selected=computed(()=>{
@@ -23,7 +33,7 @@ const selected=computed(()=>{
   return l.trips.filter(t=>ids.has(t.id)).sort(byDeparture)
 })
 function preview(trips:Trip[]) {
-  const {routes,fresh,supplementOf}=planClaimTrips(trips,l.claimIndex)
+  const {routes,fresh,supplementOf}=planClaimTrips(trips,l.claimIndex,l.today)
   const costs=pendingCosts(routes,l.pending)
   const allowance=sumLines(planAllowances(fresh,l.allowance.rates,l.usage)).allowance
   return {...tripSpan(routes),costs,allowance,total:addFen(costs.amountFen,allowance),supplement:!!supplementOf.length}
@@ -32,7 +42,8 @@ const summary=computed(()=>preview(selected.value))
 const previews=computed(()=>Object.fromEntries(l.trips.map(t=>{
   const claims=l.claimIndex.byTrip.get(t.id) ?? []
   const until=l.claimIndex.until.get(t.id)
-  const next=nextPeriod(t,until)
+  const next=nextPeriod(t,until,l.today)
+  const resume=!next && ongoing(t) && until && until<"9999-12-31" ? nextDate(until) : ""
   const amounts={draft:0,submitted:0,paid:0,returned:0}
   const periods=new Map<string,string>()
   let editable:Claim|undefined
@@ -44,7 +55,7 @@ const previews=computed(()=>Object.fromEntries(l.trips.map(t=>{
     periods.set(c.id,periodText(share.trip))
     if (!next && share.trip.period.to===until && !c.supplementOf?.length && (c.state==="draft" || c.state==="returned")) editable=c
   }
-  return [t.id,{...preview([t]),claims,amounts,periods,until,next,editable}]
+  return [t.id,{...preview([t]),claims,amounts,periods,until,next,resume,editable}]
 })))
 function toggleMerge() {
   checked.value=[]
@@ -64,24 +75,28 @@ const totals=computed(()=>{
     if (b.invoiceId) row.files.add(b.invoiceId)
     else if (b.needsInvoice) row.missing++
   }
-  return [...stats.values()].sort((a,b)=>b.trip.from.localeCompare(a.trip.from))
+  return [...stats.values()].sort((a,b)=>Number(ongoing(b.trip))-Number(ongoing(a.trip)) || b.trip.from.localeCompare(a.trip.from))
 })
-const rows=computed(()=>totals.value.filter(r=>(!l.tripId || r.trip.id===l.tripId) && [tripLabel(r.trip),r.trip.note,r.trip.from,r.trip.to].join(" ").toLowerCase().includes(search.value.trim().toLowerCase())))
-function edit(trip?:Trip) {
+function ongoing(t:Trip) { return !t.to && t.from<=l.today }
+function upcoming(t:Trip) { return !t.to && t.from>l.today }
+const rows=computed(()=>totals.value.filter(r=>(!l.tripId || r.trip.id===l.tripId) && [tripLabel(r.trip),r.trip.note,r.trip.from,r.trip.to,ongoing(r.trip)?"进行中":upcoming(r.trip)?"待出发":""].join(" ").toLowerCase().includes(search.value.trim().toLowerCase())))
+function edit(trip?:Trip,finish=false) {
   error.value=""
   deleting.value=false
+  ending.value=finish
   original.value=trip
-  draft.value=trip ? {...trip} : {id:crypto.randomUUID(),name:"",from:localToday(),to:localToday(),origin:"",destination:"",note:""}
+  draft.value=trip ? {...trip,to:finish?l.today:trip.to ?? ""} :
+    {id:crypto.randomUUID(),name:"",from:l.today,to:"",origin:"",destination:"",note:""}
 }
 async function save() {
-  if (busy.value || !draft.value) return
+  if (busy.value || !draft.value || dateIssue.value) return
   busy.value=true
   try {
     const t=draft.value
     await l.repo.changeTrip(deleting.value ? null : {...t,name:t.name.trim(),origin:t.origin?.trim(),destination:t.destination?.trim(),note:t.note.trim()},original.value)
     draft.value=undefined
     await l.refreshLocal()
-    l.notify(deleting.value ? "已删除行程" : "已保存行程")
+    l.notify(deleting.value ? "已删除行程" : ending.value ? "已结束行程 · "+tripDays(t)+" 天" : "已保存行程")
   } catch(e) { error.value=message(e) }
   finally {busy.value=false}
 }
@@ -112,19 +127,24 @@ async function save() {
     <article v-for="r in rows" :key="r.trip.id" class="card stack trip-card" :class="{chosen:merging && checked.includes(r.trip.id)}">
       <header class="line">
         <label class="grow line">
-          <input v-if="merging" v-model="checked" type="checkbox" :aria-label="'选择行程 '+r.trip.name" :value="r.trip.id">
+          <input v-if="merging" v-model="checked" type="checkbox" :disabled="upcoming(r.trip)" :aria-label="'选择行程 '+r.trip.name" :value="r.trip.id">
           <span class="grow">
-            <strong>{{ r.trip.name }}</strong>
+            <span class="trip-title">
+              <strong>{{ r.trip.name }}</strong>
+              <span v-if="!r.trip.to" class="tag" :class="{paid:ongoing(r.trip)}"><Glyph name="clock"/>{{ongoing(r.trip)?'进行中':'待出发'}}</span>
+            </span>
             <span v-if="tripRoute(r.trip)" class="trip-route">{{tripRoute(r.trip)}}</span>
-            <small>{{ r.trip.from }} 至 {{ r.trip.to }} · {{tripDays(r.trip)}} 天</small>
+            <small v-if="upcoming(r.trip)">{{r.trip.from}} 出发 · 返回日未定</small>
+            <small v-else>{{r.trip.from}} 至 {{r.trip.to || '今天'}} · {{tripDays(r.trip,l.today)}} 天</small>
           </span>
         </label>
+        <button v-if="!merging && ongoing(r.trip)" class="link trip-end" @click="edit(r.trip,true)">结束行程</button>
         <button v-if="!merging" class="bare square" :aria-label="'编辑'+r.trip.name" @click="edit(r.trip)"><Glyph name="edit"/></button>
       </header>
       <small v-if="r.trip.note">{{ r.trip.note }}</small>
       <div class="work-figures">
         <div>{{l.basis==='personal'?'个人支出':'支出'}}<b>{{ money(r.expense) }}</b></div><div>收入<b class="income">{{ money(r.income) }}</b></div>
-        <template v-if="l.claiming && (previews[r.trip.id].total || !previews[r.trip.id].claims.length)">
+        <template v-if="l.claiming && !upcoming(r.trip) && (previews[r.trip.id].total || !previews[r.trip.id].claims.length)">
           <div>待申请差补<b>{{money(previews[r.trip.id].allowance)}}</b></div>
           <div>预计报销含差补<b>{{money(previews[r.trip.id].total)}}</b></div>
         </template>
@@ -150,8 +170,10 @@ async function save() {
         <small v-if="previews[r.trip.id].costs.outside.length">另有 {{previews[r.trip.id].costs.outside.length}} 张跨期或跨行程发票，需手动核对整票。</small>
         <small v-if="previews[r.trip.id].until" class="trip-cursor">
           已建至 {{previews[r.trip.id].until}}<template v-if="previews[r.trip.id].next"> · 下期从 {{previews[r.trip.id].next?.from}} 起</template>
+          <template v-else-if="previews[r.trip.id].resume"> · {{previews[r.trip.id].resume}} 起可续报</template>
         </small>
-        <button v-if="previews[r.trip.id].editable" @click="l.claimEditor={original:previews[r.trip.id].editable}">
+        <small v-if="upcoming(r.trip)">出发当天起可按实际天数报销。</small>
+        <button v-else-if="previews[r.trip.id].editable" @click="l.claimEditor={original:previews[r.trip.id].editable}">
           <Glyph name="edit"/>{{previews[r.trip.id].editable?.state==='returned'?'修改退回单':'编辑本期草稿'}}
         </button>
         <button v-else @click="l.claimTrips([r.trip])"><Glyph name="plus"/>{{previews[r.trip.id].supplement?'生成补报单':previews[r.trip.id].until && previews[r.trip.id].next?'继续报销':'生成报销单'}}</button>
@@ -164,8 +186,16 @@ async function save() {
       </div>
     </article>
   </div>
-  <Sheet v-if="draft" :title="deleting?'删除行程':original?'编辑行程':'新建行程'" :busy="busy" @close="draft=undefined">
+  <Sheet v-if="draft" :title="ending?'结束行程':deleting?'删除行程':original?'编辑行程':'新建行程'" :busy="busy" @close="draft=undefined">
     <p v-if="deleting">确定删除「{{draft.name}}」？仍有关联账单或报销单时无法删除。</p>
+    <template v-else-if="ending">
+      <div class="trip-finish">
+        <b>{{tripLabel(draft)}}</b>
+        <small>{{draft.from}} 出发<template v-if="!dateIssue"> · 共 {{tripDays(draft)}} 天</template></small>
+      </div>
+      <label class="field">实际返回日<DateField v-model="draft.to" :min="draft.from" :max="l.today" label="实际返回日"/></label>
+      <small>确认后按实际返回日计算差补，仍可继续报销和补票。</small>
+    </template>
     <template v-else>
       <label class="field">行程名称<input v-model="draft.name" autofocus placeholder="例如，重庆项目验收" maxlength="64"></label>
       <div class="pair">
@@ -173,16 +203,23 @@ async function save() {
         <label class="field">目的地<input v-model="draft.destination" placeholder="选填，如玉溪" maxlength="64"></label>
       </div>
       <div class="pair"><label class="field">出发日<DateField v-model="draft.from" label="出发日"/></label>
-        <label class="field">返回日<DateField v-model="draft.to" label="返回日"/></label></div>
+        <label class="field">返回日（选填）<DateField v-model="draft.to" :min="draft.from" label="返回日"/></label></div>
+      <div class="trip-dates-note">
+        <small>{{draft.to?'清空返回日可恢复为进行中。':'返回日留空表示行程进行中，报销默认算到当天。'}}</small>
+        <button v-if="draft.to" class="link" @click="draft.to=''">清空返回日</button>
+        <button v-else-if="draft.from && draft.from<=l.today" class="link" @click="draft.to=l.today">今天返回</button>
+      </div>
       <label class="field">项目或备注<input v-model="draft.note" placeholder="选填"></label>
       <small v-if="original && l.claimIndex.byTrip.has(original.id)">已保存的报销单保留原行程快照。调整日期后，草稿可在编辑时更新。</small>
       <small v-else>账单关联行程后，可按行程管理账单、发票和报销单。</small>
     </template>
+    <small v-if="!deleting && !dateIssue && draft.to && cutoff && draft.to<cutoff" class="warn">已建报销单截至 {{cutoff}}，晚于本次返回日。保存后原单不会自动变更，请核对多出的费用和差补。</small>
     <template #footer>
-      <p v-if="error" class="error">{{ error }}</p>
-      <button v-if="original && !deleting" class="bare danger" :disabled="busy" @click="deleting=true">删除</button>
+      <p v-if="dateIssue" class="error" role="alert">{{dateIssue}}</p>
+      <p v-else-if="error" class="error">{{ error }}</p>
+      <button v-if="original && !deleting && !ending" class="bare danger" :disabled="busy" @click="deleting=true">删除</button>
       <button :disabled="busy" @click="deleting?deleting=false:draft=undefined">取消</button>
-      <button class="primary" :disabled="busy || !draft.name.trim()" @click="save">{{ deleting?'确认删除':'保存行程' }}</button>
+      <button class="primary" :disabled="busy || !!dateIssue || !draft.name.trim()" @click="save">{{ ending?'确认结束':deleting?'确认删除':'保存行程' }}</button>
     </template>
   </Sheet>
 </template>

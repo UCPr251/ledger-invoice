@@ -1,5 +1,5 @@
 import type {AllowanceLine,AllowanceRate,Claim,ClaimTrip,DayUnits,Trip} from "../model.ts"
-import {periodTrip} from "./claim-period.ts"
+import {periodTrip,tripEnd} from "./claim-period.ts"
 import {validDate} from "./dates.ts"
 
 const dayMs=86400000
@@ -14,11 +14,11 @@ export function tripLabel(trip:Trip) {
 }
 
 export function byDeparture(a:Trip,b:Trip) {
-  return a.from.localeCompare(b.from) || a.to.localeCompare(b.to) || a.id.localeCompare(b.id)
+  return a.from.localeCompare(b.from) || (a.to || "9999-12-31").localeCompare(b.to || "9999-12-31") || a.id.localeCompare(b.id)
 }
 
-export function tripDays(trip:Trip) {
-  return (Date.parse(trip.to)-Date.parse(trip.from))/dayMs+1
+export function tripDays(trip:ClaimTrip,today?:string) {
+  return Math.max(0,(Date.parse(tripEnd(trip,today))-Date.parse(trip.from))/dayMs+1)
 }
 
 /** 日历用 UTC 整日递增，跨时区、夏令时不改变日期。 */
@@ -32,6 +32,7 @@ export function tripSpan(trips:readonly ClaimTrip[]) {
   let days=0, sum=0, end=-Infinity, gaps=0
   for (const t of trips.map(periodTrip).sort(byDeparture)) {
     const from=Date.parse(t.from), to=Date.parse(t.to)
+    if (from>to) continue
     if (Number.isFinite(end) && from>end+dayMs) gaps+=(from-end)/dayMs-1
     days+=Math.max(0,(to-Math.max(from,end+dayMs))/dayMs+1)
     sum+=tripDays(t)
@@ -107,7 +108,7 @@ export function remainingDates(trip:ClaimTrip,name:string,used:Usage,others:read
   return availableDays(periodTrip(trip),previous,taken)
 }
 
-function availableDays(trip:Trip,previous?:ReadonlyMap<string,number>,taken?:ReadonlyMap<string,number>) {
+function availableDays(trip:Trip & {to:string},previous?:ReadonlyMap<string,number>,taken?:ReadonlyMap<string,number>) {
   const result:DayUnits={}
   for (const date of datesBetween(trip.from,trip.to)) {
     const left=2-(previous?.get(date) ?? 0)-(taken?.get(date) ?? 0)

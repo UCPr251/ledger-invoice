@@ -40,7 +40,7 @@ const eligible=computed(()=>{
   return l.groups.filter(g=>checked.has(g.invoice.id))
 })
 function createClaim() {
-  const trips=relatedTrips(eligible.value.flatMap(g=>g.bills),l.tripMap)
+  const trips=relatedTrips(eligible.value.flatMap(g=>g.bills),l.tripMap,l.today)
   l.claimEditor={invoiceIds:eligible.value.map(g=>g.invoice.id),routes:trips}
   if (eligible.value.length!==chosen.value.length) l.notify("仅带入可申请的整张支出发票，共 "+eligible.value.length+" 张")
 }

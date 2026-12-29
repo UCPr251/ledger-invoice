@@ -3,7 +3,7 @@ import type {Bill,Claim,ClaimPeriod,ClaimTrip} from "@/domain/model.ts"
 import type {InvoiceGroup} from "@/domain/invoices/register.ts"
 import {expenseLine,lineInput,type LineInput} from "@/domain/bills/allowance.ts"
 import {allowanceUsage,byDeparture,planAllowances} from "@/domain/bills/trip-days.ts"
-import {inScope,partialPeriod,periodEnds,periodText,withPeriod} from "@/domain/bills/claim-period.ts"
+import {inScope,partialPeriod,periodEnds,periodText,periodTrip,withPeriod} from "@/domain/bills/claim-period.ts"
 import {resizeAllowances,type AllowanceHistory} from "@/domain/bills/allowance-calendar.ts"
 import {pendingCosts,relatedTrips,type ClaimSelection} from "@/domain/bills/claim-costs.ts"
 import {useLedger} from "./ledger.ts"
@@ -59,7 +59,7 @@ export function useClaimDraft(props:ClaimEditorOptions) {
   }
   // 手选整票或其他行程支出只补充行程引用，绝不顺带勾上无关费用或差补。
   function link(rows:readonly Bill[]) {
-    const added=relatedTrips(rows,l.tripMap).filter(t=>!selectedTrips.value.has(t.id))
+    const added=relatedTrips(rows,l.tripMap,l.today).filter(t=>!selectedTrips.value.has(t.id))
     if (!added.length) return
     draft.value.trips=[...draft.value.trips,...added].sort(byDeparture)
     name()
@@ -175,8 +175,10 @@ export function useClaimDraft(props:ClaimEditorOptions) {
         if (t.period && !parents.value.length) seeded.add(t.id)
         continue
       }
-      if (!t.period || before.period?.from===t.period.from && before.period.to===t.period.to) continue
-      changed.add(t.id)
+      const oldRange=periodTrip(before), nextRange=periodTrip(t)
+      if (oldRange.from===nextRange.from && oldRange.to===nextRange.to) continue
+      // 选票入口只更新已选差补的日期范围，不能顺带选中新费用。
+      if (t.period) changed.add(t.id)
       if (!rebuild) {
         const history=schedules.get(t.id) ?? new Map()
         lines.value=resizeAllowances(lines.value,before,t,usage.value,history)

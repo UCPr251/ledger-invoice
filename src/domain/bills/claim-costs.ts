@@ -1,4 +1,4 @@
-import {inScope,nextClaimTrip} from "./claim-period.ts"
+import {inScope,nextClaimTrip,snapshotTrip} from "./claim-period.ts"
 import type {Bill,Claim,ClaimTrip,Trip} from "../model.ts"
 import type {InvoiceGroup} from "../invoices/register.ts"
 import {addFen} from "../money/money.ts"
@@ -55,11 +55,11 @@ export function claimAdditions(claim:Claim,pending:PendingCosts) {
 }
 
 /** 发票入口只带入勾选的整张票，行程从全部关联账单推断。 */
-export function relatedTrips(rows:readonly Bill[],trips:ReadonlyMap<string,Trip>) {
-  const selected=new Map<string,Trip>()
+export function relatedTrips(rows:readonly Bill[],trips:ReadonlyMap<string,Trip>,today?:string) {
+  const selected=new Map<string,ClaimTrip>()
   for (const bill of rows) {
     const trip=trips.get(bill.tripId ?? "")
-    if (trip) selected.set(trip.id,trip)
+    if (trip && !selected.has(trip.id)) selected.set(trip.id,snapshotTrip(trip,today))
   }
   return [...selected.values()]
 }
@@ -77,8 +77,8 @@ export function supplementTrips(trips:readonly ClaimTrip[],pending:PendingCosts)
 }
 
 /** 有下一期时按各自行程续报，只有已报到行程末尾才默认进入补报。 */
-export function planClaimTrips(trips:readonly Trip[],index:{until:ReadonlyMap<string,string>,byTrip:ReadonlyMap<string,Claim[]>}) {
-  const routes=trips.map(t=>nextClaimTrip(t,index.until))
+export function planClaimTrips(trips:readonly Trip[],index:{until:ReadonlyMap<string,string>,byTrip:ReadonlyMap<string,Claim[]>},today?:string) {
+  const routes=trips.map(t=>nextClaimTrip(t,index.until,today))
   const fresh=routes.filter(t=>t.period)
   const supplementOf=fresh.length ? [] : sourceClaims(trips,index.byTrip)
   return {routes,fresh,supplementOf}
