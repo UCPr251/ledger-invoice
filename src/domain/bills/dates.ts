@@ -7,11 +7,6 @@ export function localToday(): string {
   return `${year}-${month}-${day}`
 }
 
-/** 本地日历的当前月，格式 YYYY-MM */
-export function currentMonthKey(): string {
-  return localToday().slice(0, 7)
-}
-
 /** 日历月份平移，不受当前日期（如 31 日）影响，越出可显示的四位年份则停在原月 */
 export function shiftMonth(key: string, offset: number) {
   const [year, month] = key.split("-").map(Number)

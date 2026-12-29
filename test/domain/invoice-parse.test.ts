@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { existsSync, readFileSync } from "node:fs"
+import { PDFDocument, PDFHexString, PDFName, beginText, endText, setFontAndSize, showText, moveText } from "pdf-lib"
 import { describe, it } from "node:test"
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs"
 import { matchText } from "../../src/domain/categories/match.ts"
@@ -8,50 +8,78 @@ import { parseYuanToFen } from "../../src/domain/money/money.ts"
 import { invoiceRemark, parseInvoiceText, preferredInvoiceDate, splitInvoiceLines } from "../../src/domain/invoices/invoice-parse.ts"
 import { sampleCategories, sampleTravelRule } from "../../src/storage/sample.ts"
 
-const RIDE_PDF = "test/fixtures/ride.pdf"
-const DELIVERY_PDF = "test/fixtures/delivery.pdf"
-
-async function pdfText(path: string): Promise<string> {
-  const data = new Uint8Array(readFileSync(path))
-  const doc = await getDocument({ data, useSystemFonts: true }).promise
-  const parts: string[] = []
-  for (let page = 1; page <= doc.numPages; page += 1) {
-    const sheet = await doc.getPage(page)
-    const content = await sheet.getTextContent()
-    parts.push(pageText(content.items))
+// 只构造测试用的文本层，字符代码直接映射到 Unicode，无需外部字体或个人票据
+async function pdfText(...rows: string[]) {
+  const pdf = await PDFDocument.create()
+  const page = pdf.addPage()
+  const ctx = pdf.context
+  const unicode = ctx.register(ctx.flateStream(`
+    begincmap
+    1 begincodespacerange <0000> <ffff> endcodespacerange
+    1 beginbfrange <0000> <ffff> <0000> endbfrange
+    endcmap`))
+  const face = ctx.register(ctx.obj({
+    Type: "Font", Subtype: "Type0", BaseFont: "STSong-Light", Encoding: "Identity-H", ToUnicode: unicode,
+    DescendantFonts: [ctx.obj({ Type: "Font", Subtype: "CIDFontType0", BaseFont: "STSong-Light" })],
+  }))
+  const name = PDFName.of("Fixture")
+  page.node.setFontDictionary(name, face)
+  for (const [i, row] of rows.entries()) {
+    const glyphs = Buffer.from(row, "utf16le").swap16().toString("hex")
+    page.pushOperators(beginText(), setFontAndSize(name, 10), moveText(12, 800 - i * 17),
+      showText(PDFHexString.of(glyphs)), endText())
   }
-  return parts.join("\n")
+  const task = getDocument({ data: await pdf.save(), useSystemFonts: false })
+  try {
+    const doc = await task.promise
+    const content = await (await doc.getPage(1)).getTextContent()
+    return pageText(content.items)
+  } finally {
+    await task.destroy()
+  }
 }
 
-describe("invoice pdf samples", () => {
-  it("parses a ride invoice when the file exists", async () => {
-    if (!existsSync(RIDE_PDF)) return
-    const text = await pdfText(RIDE_PDF)
+describe("invoice PDF samples", () => {
+  it("reads three rides sharing a single tax-inclusive fare", async () => {
+    const text = await pdfText(
+      "发票号码：12345678901234567890 开票日期 2026年11月06日",
+      "*旅客运输服务*网约车客运服务费 价税合计（小写）¥30.10",
+      "出行日期 出发地 到达地 座位等级 交通工具类型",
+      "2026-11-04 火车站 展馆 无 其他",
+      "2026-11-04 展馆 酒店 无 其他",
+      "2026-11-05 酒店 火车站 无 其他",
+    )
     const parsed = parseInvoiceText(text)
-    assert.equal(parsed.totalFen, 3650)
-    assert.equal(parsed.issueDate, "2026-04-03")
-    assert.equal(parsed.invoiceNumber, "00000000000000000001")
-    const matched = matchText(text, [sampleTravelRule()], sampleCategories())
-    assert.equal(matched.categoryId, "taxi")
-    const lines = splitInvoiceLines(text, parsed.totalFen ?? 0)
-    assert.equal(lines.length, 3)
+    assert.equal(parsed.totalFen, 3010)
+    assert.equal(parsed.issueDate, "2026-11-06")
+    assert.equal(parsed.invoiceNumber, "12345678901234567890")
+    assert.equal(preferredInvoiceDate(parsed, "actual"), "2026-11-04")
+    assert.equal(matchText(text, [sampleTravelRule()], sampleCategories()).categoryId, "taxi")
+    const lines = splitInvoiceLines(text, parsed.totalFen)
+    assert.deepEqual(lines.map(line => line.remark), ["火车站 → 展馆", "展馆 → 酒店", "酒店 → 火车站"])
     for (const line of lines) assert.equal(line.amountFen, null)
   })
 
-  it("parses a delivery invoice as a single total line when the file exists", async () => {
-    if (!existsSync(DELIVERY_PDF)) return
-    const text = await pdfText(DELIVERY_PDF)
+  it("reads a delivery charge as a single entry", async () => {
+    const text = await pdfText(
+      "发票号码：23456789012345678901 开票日期 2026年10月31日",
+      "*物流辅助服务*快递服务费 价税合计（小写）¥15.90",
+    )
     const parsed = parseInvoiceText(text)
-    assert.ok(parsed.totalFen !== null)
-    assert.equal(parsed.issueDate, "2026-04-05")
-    assert.equal(parsed.invoiceNumber, "00000000000000000002")
-    const lines = splitInvoiceLines(text, parsed.totalFen ?? 0)
+    assert.equal(parsed.totalFen, 1590)
+    assert.equal(parsed.issueDate, "2026-10-31")
+    assert.equal(parsed.invoiceNumber, "23456789012345678901")
+    assert.equal(matchText(text, [sampleTravelRule()], sampleCategories()).categoryId, "post")
+    const lines = splitInvoiceLines(text, parsed.totalFen)
     assert.equal(lines.length, 1)
     assert.equal(lines[0]?.amountFen, parsed.totalFen)
   })
-})
 
-const SERVICE_PDF = "test/fixtures/service.pdf"
+  it("keeps the tax-inclusive total when the amount and tax appear before it", async () => {
+    const text = await pdfText("*维修服务*空调维修", "合 计 ¥69.31 ¥0.69", "价税合计（大写）柒拾圆整 （小写）¥70.00")
+    assert.equal(parseInvoiceText(text).totalFen, 7000)
+  })
+})
 
 describe("invoice text parser", () => {
   it("reassembles wrapped addresses in either column without taking text from the next row", () => {
@@ -152,12 +180,6 @@ describe("invoice text parser", () => {
   it("keeps the first small-case total when uppercase does not match any amount", () => {
     const parsed = parseInvoiceText("价税合计（小写） ¥ 12.34 壹圆整")
     assert.equal(parsed.totalFen, parseYuanToFen("12.34"))
-  })
-
-  it("parses a service invoice as 80.00 when the file exists", async () => {
-    if (!existsSync(SERVICE_PDF)) return
-    const text = await pdfText(SERVICE_PDF)
-    assert.equal(parseInvoiceText(text).totalFen, 8000)
   })
 })
 
