@@ -8,21 +8,20 @@ import { sortBills, type BillOrder } from "@/domain/bills/period.ts"
 import RangeBars from "@/components/charts/RangeBars.vue"
 import CategoryPieChart from "@/components/charts/CategoryPieChart.vue"
 import LedgerSelect from "@/components/LedgerSelect.vue"
-import type { BillType } from "@/domain/model.ts"
 import BillRows from "@/components/BillRows.vue"
 import RecordFilters from "@/components/RecordFilters.vue"
 import Glyph from "@/components/Glyph.vue"
 
 const l = useLedger()
-const text = ref(""), category = ref(""), type = ref<BillType | "">(""), attachment = ref("")
-const exact = ref(false)
+const text = ref(""), attachment = ref("")
+const filter = l.billFilter
 const filtered = computed(() => {
   const state = l.features.invoices ? attachment.value : ""
   let rows = searchBills(l.visibleBills, l.categories, l.features.invoices ? l.invoices : [], {
-    ...l.period, text: text.value, categoryId: exact.value ? "" : category.value, type: type.value || undefined,
+    ...l.period, text: text.value, categoryId: filter.exact ? "" : filter.category, type: filter.type || undefined,
     hasInvoice: state ? !["none","missing"].includes(state) : undefined,
   })
-  if (exact.value) rows = rows.filter(b => b.categoryId === category.value)
+  if (filter.exact) rows = rows.filter(b => b.categoryId === filter.category)
   if (l.tripId) rows = rows.filter(b=>b.tripId===l.tripId)
   if (state==="missing") rows=rows.filter(b=>b.needsInvoice)
   if (l.features.invoices && l.status!=="all") rows=rows.filter(b=>b.type==="expense" &&
@@ -48,16 +47,9 @@ const groups = computed(() => {
   }
   return Array.from(byDay)
 })
-function slice(id:string,kind:BillType) {
-  category.value = id
-  exact.value = true
-  type.value = kind
-}
 function reset() {
-  exact.value = false
-  text.value = category.value = attachment.value = ""
-  type.value = ""
-  l.navigate("bills")
+  text.value = attachment.value = ""
+  l.resetFilters()
 }
 </script>
 <template>
@@ -66,12 +58,12 @@ function reset() {
     <RecordFilters @reset="reset">
       <input v-model="text" type="search" aria-label="搜索账单" :placeholder="l.features.invoices ? '备注、类别、发票号码或文件名' : '备注、类别'">
       <template #options>
-        <LedgerSelect v-model="type" label="收支类型" placeholder="全部收支" :options="{expense:'支出',income:'收入'}"/>
-        <LedgerSelect v-model="category" :placeholder="exact && !category ? '未分类' : '全部类别'" @update:model-value="exact = false" label="筛选类别"/>
+        <LedgerSelect v-model="filter.type" label="收支类型" placeholder="全部收支" :options="{expense:'支出',income:'收入'}"/>
+        <LedgerSelect v-model="filter.category" :placeholder="filter.exact && !filter.category ? '未分类' : '全部类别'" @update:model-value="filter.exact = false" label="筛选类别"/>
         <LedgerSelect v-if="l.features.invoices" v-model="attachment" label="发票状态" placeholder="全部票据" :options="{yes:'有发票',none:'无发票',...(l.matching ? {missing:'待补票'} : {})}"/>
       </template>
     </RecordFilters>
-    <div v-if="exact"><button class="tag positive" @click="category = ''; exact = false">仅此类别 · {{ l.categoryMap.get(category)?.name || '未分类' }} ×</button></div>
+    <div v-if="filter.exact"><button class="tag positive" @click="filter.category = ''; filter.exact = false">仅此类别 · {{ l.categoryMap.get(filter.category)?.name || '未分类' }} ×</button></div>
     <div class="summary" aria-live="polite"><span>{{ filtered.length }} 笔</span>
       <span>支出 <b>{{ money(summary.expenseFen) }}</b></span><span>收入 <b class="income">{{ money(summary.incomeFen) }}</b></span>
       <span>结余 <b>{{ net < 0 ? '−' : '' }}{{ money(Math.abs(net)) }}</b></span>
@@ -80,7 +72,7 @@ function reset() {
   </section>
   <div v-if="filtered.length && charts" class="overview">
     <RangeBars :days="summary.byDate" :bills="measured" :period="l.period"/>
-    <CategoryPieChart interactive @filter="slice" :items="summary.byCategory" :total="summary.expenseFen" :income="summary.incomeFen"/>
+    <CategoryPieChart :items="summary.byCategory" :total="summary.expenseFen" :income="summary.incomeFen"/>
   </div>
   <section v-if="filtered.length" class="card records">
     <header class="line list-order">

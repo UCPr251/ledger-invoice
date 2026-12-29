@@ -192,8 +192,9 @@ async function save() {
       </div>
       <div v-if="!merging" class="line work-links">
         <button class="link" @click="l.navigate('bills',false,'all',r.trip.id)">账单 {{ r.count }} 笔<Glyph name="right"/></button>
-        <button v-if="l.features.invoices" class="link" @click="l.navigate('invoices',false,'all',r.trip.id)">发票 {{ r.files.size }} 张 · 导出</button>
-        <span v-if="l.matching && r.missing" class="tag">待补票 {{ r.missing }}</span>
+        <button v-if="l.features.invoices" class="link" @click="l.showTripInvoices(r.trip.id)">发票 {{ r.files.size }} 张<span> · 导出</span></button>
+        <button v-if="l.matching && r.missing" class="tag" :aria-label="r.trip.name+' 待补票 '+r.missing+' 笔'"
+          @click="l.showTripInvoices(r.trip.id, true)">待补票 {{ r.missing }}</button>
         <button @click="l.edit()">记一笔</button>
       </div>
     </article>

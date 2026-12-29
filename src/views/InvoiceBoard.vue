@@ -22,13 +22,9 @@ const text = ref(""), error = ref("")
 const selected = ref<string[]>([])
 const pendingChange=ref<{rows:InvoiceIndexRow[],progress:Progress|null}>()
 const exporting = ref(false), busy = ref(false)
-const showMissing = ref(false)
 const missingText = ref("")
-watch(() => l.matching, enabled => {
-  if (!enabled) showMissing.value = false
-})
 function reset() {
-  l.navigate("invoices")
+  l.resetFilters()
   text.value = missingText.value = ""
 }
 const filename=computed(()=>[l.tripOptions[l.tripId] || "invoices",l.period.from || "start",l.period.to || "end"].join("-"))
@@ -81,21 +77,21 @@ async function confirmChange() {
 </script>
 <template>
   <header class="line page-heading">
-    <h1 v-if="l.matching" class="invoice-tabs" :aria-label="showMissing ? '待补票' : '发票'">
-      <button :aria-pressed="!showMissing" @click="showMissing = false">发票</button>
-      <button :aria-pressed="showMissing" @click="showMissing = true">待补票 <span>{{ missing.length }}</span></button>
+    <h1 v-if="l.matching" class="invoice-tabs" :aria-label="l.showMissing ? '待补票' : '发票'">
+      <button :aria-pressed="!l.showMissing" @click="l.showMissing = false">发票</button>
+      <button :aria-pressed="l.showMissing" @click="l.showMissing = true">待补票 <span>{{ missing.length }}</span></button>
     </h1>
     <h1 v-else>发票</h1>
   </header>
   <section class="card stack">
-    <RecordFilters :hide-progress="showMissing" @reset="reset">
-      <input v-if="showMissing" v-model="missingText" type="search" aria-label="搜索待补票账单" placeholder="账单备注或类别">
+    <RecordFilters :hide-progress="l.showMissing" @reset="reset">
+      <input v-if="l.showMissing" v-model="missingText" type="search" aria-label="搜索待补票账单" placeholder="账单备注或类别">
       <input v-else v-model="text" type="search" aria-label="搜索发票" placeholder="文件名、发票号码或账单备注">
     </RecordFilters>
-    <small v-if="showMissing">点击账单补票，或使用「挂票记账」识别后选择待补票记录。</small>
+    <small v-if="l.showMissing">点击账单补票，或使用「挂票记账」识别后选择待补票记录。</small>
     <small v-else>每张发票只列一次，金额按所选日期内的账单合计。{{l.claiming ? "已关联的发票随报销单更新进度。" : ""}}</small>
   </section>
-  <section v-if="showMissing" class="card records">
+  <section v-if="l.showMissing" class="card records">
     <BillRows :bills="pendingBills" full-date/>
     <div v-if="!pendingBills.length" class="empty"><Glyph name="invoices"/>
       <template v-if="l.tripId || l.period.from || l.period.to || missingText">没有符合条件的待补票账单<button @click="reset">清除筛选</button></template>

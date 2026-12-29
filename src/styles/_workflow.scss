@@ -28,7 +28,16 @@
     b:not(.income) {color:var(--ink);}
   }
   .work-links, .batch .actions {flex-wrap:wrap;}
-  .work-links {justify-content:flex-start;}
+  .work-links {
+    container: trip-links / inline-size; justify-content:flex-start;
+  }
+  @container trip-links (max-width: 345px) {
+    .work-links:has(.tag) > button { font-size: 12px; padding-inline: 3px; }
+    .work-links:has(.tag) > .link span { display: none; }
+  }
+  @container trip-links (max-width: 293px) {
+    .work-links:has(.tag) > .link .li-glyph { display: none; }
+  }
   .work-links > button:last-child {margin-left:auto;}
   .claim-picker {
     .line {border-top:1px solid var(--line); padding:10px 0;}

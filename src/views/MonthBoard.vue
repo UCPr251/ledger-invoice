@@ -105,7 +105,7 @@ async function save(clear = false) {
       <div class="recovery-totals"><span>当月回款 <b>{{money(received)}}</b></span><button class="link" @click="l.navigate('bills',false,'outstanding')">全部未到账 <b>{{money(outstanding)}}</b><Glyph name="right"/></button></div>
     </section>
     <RangeBars :days="summary.byDate" :period="period" :bills="measured"/>
-    <CategoryPieChart :items="summary.byCategory" :total="summary.expenseFen"/>
+    <CategoryPieChart :items="summary.byCategory" :total="summary.expenseFen" :income="summary.incomeFen"/>
     <section class="card recent">
       <header class="line"><h2>最近账单</h2><button class="link" @click="l.navigate('bills',true)">当月账单<Glyph name="right"/></button></header>
       <BillRows :bills="bills.slice(0,6)" dated/>

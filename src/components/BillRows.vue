@@ -6,6 +6,12 @@ import IconMark from "./IconMark.vue"
 import Glyph from "./Glyph.vue"
 defineProps<{ bills: Bill[], dated?: boolean, fullDate?: boolean }>()
 const l = useLedger()
+
+function details(b: Bill, date: string) {
+  const trip = l.features.trips && b.tripId ? l.tripMap.get(b.tripId)?.name : ""
+  const attachments = b.attachments?.length ? b.attachments.length + " 个附件" : ""
+  return [date, b.remark, attachments, trip].filter(Boolean).join(" · ") || (b.type === "expense" ? "支出" : "收入")
+}
 </script>
 <template>
   <button v-for="b in bills" :key="b.id" class="record" @click="l.edit(b)">
@@ -14,7 +20,7 @@ const l = useLedger()
     </span>
     <span class="grow">
       <strong>{{ l.categoryMap.get(b.categoryId)?.name || '未分类' }}</strong>
-      <small>{{ [fullDate ? b.date : dated ? b.date.slice(5) : '', l.features.trips && b.tripId ? l.tripOptions[b.tripId] : '', b.attachments?.length ? b.attachments.length+' 个附件' : '', b.remark].filter(Boolean).join(' · ') || (b.type === 'expense' ? '支出' : '收入') }}</small>
+      <small>{{ details(b, fullDate ? b.date : dated ? b.date.slice(5) : '') }}</small>
     </span>
     <span v-if="l.matching && b.needsInvoice" class="tag">待补票</span>
     <span v-else-if="l.features.invoices && l.finance.progress.has(b.id)" class="tag" :data-stage="l.finance.progress.get(b.id)?.state">

@@ -39,7 +39,7 @@ async function save() {
   <Sheet v-if="open && l.claiming" :title="l.bookName+' · 差补设置'" :busy="busy" @close="open=false">
     <div class="capabilities">
       <div class="feature">
-        <div class="grow"><b>到账后自动记为收入</b><small>实收差补和定额补贴按到账日合记一笔收入。保存过的到账记录不受影响。</small></div>
+        <div class="grow"><b>到账后自动记为收入</b><small>实收补贴按到账日记收入，多行程分别入账。已保存的到账记录不受影响。</small></div>
         <button class="toggle" role="switch" aria-label="到账后自动记为收入" :aria-checked="auto" @click="auto=!auto"><i/></button>
       </div>
     </div>
