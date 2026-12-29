@@ -1,7 +1,9 @@
 import type {Bill,Category,Claim,Trip} from "../model.ts"
 import {addFen,formatFen} from "../money/money.ts"
 import {uppercaseYuan} from "../money/uppercase.ts"
-import {lineAmount,sumLines,tripDays} from "./allowance.ts"
+import {allowanceShares,lineAmount,sumLines} from "./allowance.ts"
+import {byDeparture,dateSummary,halfDays,tripDays,tripRoute,tripSpan} from "./trip-days.ts"
+import {distribute} from "../money/distribute.ts"
 
 interface Section {
   id:string
@@ -35,6 +37,58 @@ function sectionOf(id:string,categories:ReadonlyMap<string,Category>) {
     current=current.parentId ? categories.get(current.parentId) : undefined
   }
   return leaf
+}
+
+export interface TripTotal {
+  id:string
+  trip?:Trip
+  invoiceFen:number
+  expenseFen:number
+  allowanceFen:number
+  totalFen:number
+  requestedFen:number
+  paidFen:number
+  bills:Bill[]
+}
+
+/** 一张票只归档一次，逐笔归集实际发生的支出。申请金额的调整按费用分摊，到账用实际回款分配。 */
+export function tripTotals(claim:Claim,bills:readonly Bill[],recovered:ReadonlyMap<string,number>) {
+  const groups=new Map<string,TripTotal>()
+  function group(id="",trip?:Trip) {
+    let current=groups.get(id)
+    if (!current) {
+      current={id,trip,invoiceFen:0,expenseFen:0,allowanceFen:0,totalFen:0,requestedFen:0,paidFen:0,bills:[]}
+      groups.set(id,current)
+    }
+    return current
+  }
+  for (const t of [...claim.trips].sort(byDeparture)) group(t.id,t)
+  const invoices=new Set(claim.invoiceIds)
+  const expenses=new Set(claim.lines.flatMap(row=>row.kind==="expense"?[row.billId]:[]))
+  for (const b of bills) {
+    if (!invoices.has(b.invoiceId) && !expenses.has(b.id)) continue
+    const row=group(b.tripId)
+    const key=b.invoiceId?"invoiceFen":"expenseFen"
+    row[key]=addFen(row[key],b.amountFen)
+    row.paidFen=addFen(row.paidFen,recovered.get(b.id) ?? 0)
+    row.bills.push(b)
+  }
+  for (const line of claim.lines) if (line.kind!=="expense") {
+    const row=group(line.tripId)
+    row.allowanceFen=addFen(row.allowanceFen,lineAmount(line))
+  }
+  for (const share of allowanceShares(claim)) {
+    const row=group(share.id)
+    row.paidFen=addFen(row.paidFen,share.amountFen)
+  }
+  const weights=[...groups.values()].map(row=>{
+    row.totalFen=addFen(addFen(row.invoiceFen,row.expenseFen),row.allowanceFen)
+    return {id:row.id,amountFen:row.totalFen}
+  })
+  if (weights.some(w=>w.amountFen)) {
+    for (const r of distribute(weights,claim.requestedFen)) group(r.id).requestedFen=r.amountFen
+  }
+  return groups
 }
 
 /** 只统计本单所引用的整张票及无票项目，独立于行程、月份和发票页筛选。 */
@@ -76,23 +130,36 @@ export function claimReport(claim:Claim,bills:readonly Bill[],categories:Readonl
 }
 
 export function lineFormula(row:Claim["lines"][number]) {
-  return row.kind==="allowance" ? formatFen(row.dailyFen)+" 元/天 × "+row.halfDays/2+" 天" : "一次性补贴"
+  return row.kind==="allowance" ? formatFen(row.dailyFen)+" 元/天 × "+halfDays(row)/2+" 天" : "一次性补贴"
 }
 
 /** 复制为制表符分列的纯文本，便于粘贴到报销表。 */
-export function claimText(claim:Claim,report:ReturnType<typeof claimReport>,trip?:Trip) {
+export function claimText(claim:Claim,report:ReturnType<typeof claimReport>,totals:ReadonlyMap<string,TripTotal>) {
   const rows:string[][]=[[claim.name]]
-  if (trip) rows.push([trip.name,trip.from+" 至 "+trip.to,tripDays(trip)+" 天",trip.note])
+  const label=(id?:string)=>totals.get(id || "")?.trip?.name || "未关联行程"
+  if (claim.trips.length) {
+    const span=tripSpan(claim.trips)
+    rows.push([claim.trips.length+" 个行程","覆盖 "+span.days+" 天","重叠 "+span.overlap+" 天","间隔 "+span.gaps+" 天"])
+    rows.push(["行程","路线","起止日期","行程天数","有票支出","无票支出","补贴","费用小计","申请分摊",...(claim.state==="paid"?["实际到账"]:[]),"项目或备注"])
+    for (const row of totals.values()) {
+      const t=row.trip
+      rows.push([label(row.id),t?tripRoute(t):"",t?t.from+" 至 "+t.to:"",t?tripDays(t)+" 天":"",
+        ...[row.invoiceFen,row.expenseFen,row.allowanceFen,row.totalFen,row.requestedFen].map(formatFen),
+        ...(claim.state==="paid"?[formatFen(row.paidFen)]:[]),t?.note || ""])
+    }
+    rows.push([])
+  }
   rows.push(["发票",report.receipts.size+" 张",formatFen(report.invoiceFen)],["费用项目","金额（元）","说明"])
   for (const group of report.groups) {
     rows.push([group.name,formatFen(group.amountFen),breakdown(group)])
   }
-  for (const row of report.extras) rows.push([row.name,formatFen(lineAmount(row)),lineFormula(row),row.note])
+  for (const row of report.extras) rows.push([row.name,formatFen(lineAmount(row)),lineFormula(row),
+    row.tripId?label(row.tripId):"",row.kind==="allowance" && row.dates ? dateSummary(row.dates) : "",row.note])
   rows.push(["费用合计",formatFen(report.totalFen)],["申请金额",formatFen(claim.requestedFen),uppercaseYuan(claim.requestedFen)])
   if (claim.note) rows.push(["备注",claim.note])
-  if (report.daily.length) rows.push([],["账单日期","类别","金额（元）","路线或备注","对应发票"])
+  if (report.daily.length) rows.push([],["账单日期","类别","金额（元）","路线或备注","对应发票","行程"])
   for (const day of report.daily) for (const item of day.items) {
-    rows.push([day.date,item.name,formatFen(item.bill.amountFen),item.note,item.receipt ? "#"+item.receipt : "无票"])
+    rows.push([day.date,item.name,formatFen(item.bill.amountFen),item.note,item.receipt ? "#"+item.receipt : "无票",label(item.bill.tripId)])
   }
   return rows.map(row=>row.map(value=>value.replace(/[\t\r\n]+/g," ").replace(/^([=+@-])/,"'$1")).join("\t")).join("\n")
 }

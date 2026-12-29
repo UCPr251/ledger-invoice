@@ -16,7 +16,7 @@ function expense(id:string,amountFen:number,date="2026-08-14",invoiceId=""):Bill
   return {id,amountFen,type:"expense",categoryId:"rail",categorySource:"manual",date,invoiceId,remark:""}
 }
 const paid:Progress={state:"paid",submittedOn:"2026-08-17",paidOn:"2026-08-20",paidFen:null,note:""}
-const settled:Claim={...paid,id:"trip",tripId:"",name:"差旅",invoiceIds:["rail"],requestedFen:325100,
+const settled:Claim={...paid,id:"trip",trips:[],name:"差旅",invoiceIds:["rail"],requestedFen:325100,
   lines:[{kind:"allowance",name:"补贴",halfDays:82,dailyFen:6000,note:""}],
   paidFen:325100,allowancePaidFen:246000,recordIncome:true}
 const four=[expense("a",38100,"2026-07-05","rail"),expense("b",2900,"2026-07-05","rail"),

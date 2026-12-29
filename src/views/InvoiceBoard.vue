@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
 import { message, money, useLedger } from "@/app/ledger.ts"
+import {relatedTrips} from "@/domain/bills/claim-costs.ts"
 import {draftProgress,stages} from "@/domain/bills/workflow.ts"
 import type {Progress} from "@/domain/model.ts"
 import ProgressFields from "@/components/ProgressFields.vue"
@@ -39,8 +40,8 @@ const eligible=computed(()=>{
   return l.groups.filter(g=>checked.has(g.invoice.id))
 })
 function createClaim() {
-  const tripIds=new Set(eligible.value.flatMap(g=>g.bills.map(b=>b.tripId || "")))
-  l.claimEditor={invoiceIds:eligible.value.map(g=>g.invoice.id),tripId:l.features.trips && tripIds.size===1 ? [...tripIds][0] : ""}
+  const trips=relatedTrips(eligible.value.flatMap(g=>g.bills),l.tripMap)
+  l.claimEditor={invoiceIds:eligible.value.map(g=>g.invoice.id),tripIds:trips.map(t=>t.id)}
   if (eligible.value.length!==chosen.value.length) l.notify("仅带入可申请的整张支出发票，共 "+eligible.value.length+" 张")
 }
 const all = computed(() => chosen.value.length === rows.value.length && rows.value.length > 0)

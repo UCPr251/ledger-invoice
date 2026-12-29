@@ -18,7 +18,7 @@ function entry(id:string, original?:Bill):BatchEntry {
     source:new Blob(["invoice"]),progress:draftProgress(),original,
   }
 }
-const claim:Claim={tripId:"",lines:[],allowancePaidFen:0,recordIncome:false,id:"c",name:"差旅费",invoiceIds:["a","b"],state:"submitted",requestedFen:4696,paidFen:0,submittedOn:"2026-10-20",paidOn:"",note:""}
+const claim:Claim={trips:[route],lines:[],allowancePaidFen:0,recordIncome:false,id:"c",name:"差旅费",invoiceIds:["a","b"],state:"submitted",requestedFen:4696,paidFen:0,submittedOn:"2026-10-20",paidOn:"",note:""}
 
 describe("book features and trip workflow",()=>{
   it("keeps feature switches separate and preserves configured preferences",async()=>{

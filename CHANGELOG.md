@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.0
+
+- Combine multiple trips in a single request. Add optional origin and destination fields and search by route.
+- Deduplicate daily allowances within each book. Split transfer days, exclude dates or set a range in the calendar.
+- Review new expenses on drafts, preserve prior exclusions and file linked supplements after submission or payment.
+- Review shared invoices across trips and copy per-trip totals. Distribute payments and allowance income to the cent.
+- Breaking storage change. Convert earlier catalogs, trips and invoice registers separately. Use backups made with this version.
+
 ## v0.7.0
 
 - Create requests from selected invoices, inspect linked requests inside the bill editor, and open a trip from request statistics.

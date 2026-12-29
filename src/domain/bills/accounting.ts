@@ -1,5 +1,6 @@
 import type { Allocation, Basis, Bill, Claim, Progress } from "../model.ts"
 import { addFen, assertFen } from "../money/money.ts"
+import { distribute } from "../money/distribute.ts"
 import { indexClaims } from "./workflow.ts"
 
 export const refundPrefix="refund-"
@@ -20,14 +21,7 @@ export function allocate(rows:readonly Bill[], paid:number, manual?:readonly All
     if (manual.reduce((sum,a)=>addFen(sum,a.amountFen),0)!==paid) throw new Error("逐笔回款合计与实收垫付款不符")
     return [...manual]
   }
-  if (!paid || paid===total) return rows.map(b=>({billId:b.id,amountFen:paid ? b.amountFen : 0}))
-  const parts=rows.map(b=>{
-    const product=BigInt(paid)*BigInt(b.amountFen)
-    return {billId:b.id,amountFen:Number(product/BigInt(total)),rest:product%BigInt(total)}
-  })
-  const left=paid-parts.reduce((sum,a)=>sum+a.amountFen,0)
-  parts.sort((a,b)=>a.rest===b.rest ? (a.billId<b.billId ? -1 : 1) : a.rest>b.rest ? -1 : 1)
-  return parts.map(({billId,amountFen},i)=>({billId,amountFen:amountFen+(i<left ? 1 : 0)}))
+  return distribute(rows,paid).map(({id,amountFen})=>({billId:id,amountFen}))
 }
 
 /** 用整本账的支出分配回款，筛选日期或类别不改变任意一笔的分摊结果。 */

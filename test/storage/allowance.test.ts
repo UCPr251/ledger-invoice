@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
 import {describe,it} from "node:test"
 import type {Bill,Claim,ClaimLine,Trip} from "../../src/domain/model.ts"
-import {checkSettings,defaultAllowance,lineAmount,lineInput,paidAllowance,parseHalfDays,parseLine,sumLines,tripDays,tripDefaults,pendingByTrip} from "../../src/domain/bills/allowance.ts"
+import {checkSettings,defaultAllowance,lineAmount,lineInput,paidAllowance,parseHalfDays,parseLine,sumLines,pendingByTrip} from "../../src/domain/bills/allowance.ts"
+import {tripDays,planAllowances,allowanceUsage} from "../../src/domain/bills/trip-days.ts"
+import {pendingCosts} from "../../src/domain/bills/claim-costs.ts"
 import {draftProgress,claimsFrom,indexClaims} from "../../src/domain/bills/workflow.ts"
 import {invoiceGroups} from "../../src/domain/invoices/register.ts"
 import {zipLibrary,unzipLibrary} from "../../src/domain/invoices/export-pack.ts"
@@ -11,11 +13,13 @@ import {LedgerRepository} from "../../src/storage/repository.ts"
 
 const trip:Trip={id:"trip",name:"跨月",from:"2026-09-29",to:"2026-10-02",note:""}
 const allowance:ClaimLine={kind:"allowance",name:"差旅补贴",dailyFen:8000,halfDays:7,note:"返程半天"}
+const dated:ClaimLine={kind:"allowance",name:"差旅补贴",dailyFen:8000,tripId:trip.id,
+  dates:{"2026-09-29":2,"2026-09-30":2,"2026-10-01":2,"2026-10-02":1},note:"返程半天"}
 const parking:ClaimLine={kind:"expense",name:"停车",amountFen:3000,note:"",billId:"b"}
 const expense:Bill={id:"b",type:"expense",amountFen:3000,date:"2026-09-30",tripId:trip.id,
   categoryId:"",remark:"停车费",categorySource:"manual",invoiceId:""}
-const claim:Claim={id:"c",name:"跨月差旅",invoiceIds:[],tripId:trip.id,state:"submitted",requestedFen:31000,
-  paidFen:0,submittedOn:"2026-10-03",paidOn:"",note:"",lines:[allowance,parking],allowancePaidFen:0,recordIncome:false}
+const claim:Claim={id:"c",name:"跨月差旅",invoiceIds:[],trips:[trip],state:"submitted",requestedFen:31000,
+  paidFen:0,submittedOn:"2026-10-03",paidOn:"",note:"",lines:[dated,parking],allowancePaidFen:0,recordIncome:false}
 const paid:Claim={...claim,state:"paid",paidOn:"2026-10-08",paidFen:30000,allowancePaidFen:27000,recordIncome:true}
 
 describe("travel allowances and unreceipted expenses",()=>{
@@ -47,7 +51,7 @@ describe("travel allowances and unreceipted expenses",()=>{
     assert.deepEqual((await first.loadSettings()).value.allowance,custom)
   })
 
-  it("preselects each eligible invoice once and skips claimed rates only on the same trip",async()=>{
+  it("preselects each eligible invoice once and reserves claimed half days across all trips",async()=>{
     const repo=new LedgerRepository(new MemoryStorage())
     await repo.changeTrip(trip)
     const ids=["available","paid","other","taken"]
@@ -55,19 +59,19 @@ describe("travel allowances and unreceipted expenses",()=>{
       invoice:{id,contentHash:id,invoiceNumber:id,fileName:id+".pdf",mime:"application/pdf",text:""},
       source:new Blob(["file"]),bill:{...expense,id,invoiceId:id,tripId:id==="other"?undefined:trip.id},progress:id==="paid" ? {...draftProgress(),state:"paid" as const,submittedOn:"2026-12-05",paidOn:"2026-12-06"} : draftProgress(),
     })))
-    const prior={...claim,lines:[allowance],invoiceIds:["taken"]}
+    const prior={...claim,lines:[dated],invoiceIds:["taken"]}
     await repo.changeClaim(prior)
     const register=await repo.loadInvoiceIndex()
     const groups=invoiceGroups((await repo.loadBills()).value,register.value,{from:"",to:""})
     const rates=defaultAllowance()
     rates.rates.push({name:"交通",dailyFen:2000})
-    const {byTrip,byInvoice}=indexClaims(register.claims)
+    const {byInvoice}=indexClaims(register.claims)
     const pending=pendingByTrip(groups,byInvoice)
-    const seed=tripDefaults(trip,rates,byTrip,pending)
+    const seed=pendingCosts([trip],{invoices:pending,expenses:new Map()})
     assert.deepEqual(seed.invoices.map(g=>g.invoice.id),["available"])
-    assert.equal(seed.lines.length,1)
-    assert.equal(sumLines(seed.lines).total,8000)
-    assert.equal(sumLines(tripDefaults({...trip,id:"another"},rates,byTrip,pending).lines).total,40000)
+    const usage=allowanceUsage(register.claims)
+    assert.equal(sumLines(planAllowances([trip],rates.rates,usage)).total,12000)
+    assert.equal(sumLines(planAllowances([{...trip,id:"another"}],rates.rates,usage)).total,12000)
   })
 
   it("requires a breakdown for partial settlements and rejects invalid or empty lines",()=>{
@@ -131,7 +135,7 @@ describe("travel allowances and unreceipted expenses",()=>{
     const manual={...expense,type:"income" as const,categoryId:"allowance"}
     await repo.saveBill(manual)
     await repo.saveBill({...expense,id:"parking"})
-    await repo.changeClaim({...paid,lines:[allowance],paidFen:27000,recordIncome:false})
+    await repo.changeClaim({...paid,lines:[dated],paidFen:27000,recordIncome:false})
     await repo.changeClaim({...paid,id:"other",lines:[{...parking,billId:"parking"}],requestedFen:3000,paidFen:3000,allowancePaidFen:0,recordIncome:false})
     assert.deepEqual((await repo.loadBills()).value.filter(b=>b.type==="income"),[manual])
   })
@@ -158,7 +162,7 @@ describe("travel allowances and unreceipted expenses",()=>{
   it("keeps a claim with no invoices when the first batch import rolls back",async()=>{
     const port=new MemoryStorage(),repo=new LedgerRepository(port)
     await repo.changeTrip(trip)
-    const only={...paid,lines:[allowance],paidFen:27000}
+    const only={...paid,lines:[dated],paidFen:27000}
     await repo.changeClaim(only)
     const write=port.write.bind(port)
     port.write=async (path,data)=>{
@@ -179,7 +183,7 @@ describe("travel allowances and unreceipted expenses",()=>{
     const target=library.repository((await library.create("目标")).changed.id)
     await repo.changeTrip(trip)
     await repo.saveBill(expense)
-    await repo.changeClaim({...paid,lines:[allowance,{...parking,billId:expense.id}]})
+    await repo.changeClaim({...paid,lines:[dated,{...parking,billId:expense.id}]})
     const entries=unzipLibrary(zipLibrary(await repo.readLibraryEntries()))
     assert.ok(!entries.some(e=>e.path==="bills/2026-10.json"))
     await assert.rejects(target.restoreLibrary(entries.filter(e=>!e.path.startsWith("bills/"))),/无票支出/)

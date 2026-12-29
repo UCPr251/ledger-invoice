@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import {describe,it} from "node:test"
 import {PDFDocument} from "pdf-lib"
 import {unzipSync} from "fflate"
-import {claimText,claimReport,breakdown} from "../../src/domain/bills/claim-report.ts"
+import {claimText,claimReport,tripTotals,breakdown} from "../../src/domain/bills/claim-report.ts"
 import {indexClaimBills,indexClaims} from "../../src/domain/bills/workflow.ts"
 import {pendingByTrip} from "../../src/domain/bills/allowance.ts"
 import {packageInvoices} from "../../src/domain/invoices/export-pack.ts"
@@ -13,9 +13,9 @@ import {sampleCategories} from "../../src/storage/sample.ts"
 import type {Bill,Claim,Trip} from "../../src/domain/model.ts"
 
 const trip:Trip={id:"t",name:"出差",from:"2026-11-30",to:"2026-12-01",note:"客户现场"}
-const claim:Claim={id:"one",name:"跨月",state:"submitted",tripId:"t",invoiceIds:["a","b"],
+const claim:Claim={id:"one",name:"跨月",state:"submitted",trips:[trip],invoiceIds:["a","b"],
   lines:[
-    {kind:"allowance",name:"差补",halfDays:3,dailyFen:8000,note:"返程半天"},
+    {kind:"allowance",name:"差补",tripId:trip.id,dates:{"2026-11-30":2,"2026-12-01":1},dailyFen:8000,note:"返程半天"},
     {kind:"expense",name:"停车",amountFen:900,note:"",billId:"p"},
     {kind:"expense",name:"行李寄存",amountFen:600,note:"",billId:"luggage"},
   ],requestedFen:25000,submittedOn:"2026-12-03",paidOn:"",paidFen:0,allowancePaidFen:0,recordIncome:false,note:""}
@@ -41,7 +41,7 @@ describe("claim detail",()=>{
     assert.deepEqual(report.daily.map(d=>[d.date,d.amountFen]),[["2026-11-30",200],["2026-12-01",13500]])
     assert.equal(report.extras.length,1)
     assert.equal(report.incomplete,false)
-    const text=claimText(claim,report,trip)
+    const text=claimText(claim,report,tripTotals(claim,bills,new Map()))
     assert.match(text,/2 天/)
     assert.match(text,/80.00 元\/天 × 1.5 天/)
     assert.match(text,/起点 → 终点/)

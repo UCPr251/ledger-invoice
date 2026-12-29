@@ -1,13 +1,13 @@
+import { validDate } from "./dates.ts"
+import { allowanceUsage } from "./trip-days.ts"
 import { sumLines } from "./allowance.ts"
 import type { Attachment, Bill, Claim, Trip, Progress } from "../model.ts"
 import { assertFen } from "../money/money.ts"
 
+export { validDate }
+
 export const stages = {draft:"待提交",submitted:"已提交",returned:"已退回",paid:"已到账"} as const
 
-export function validDate(date:string) {
-  const time = Date.parse(date + "T00:00:00Z")
-  return /^\d{4}-\d\d-\d\d$/.test(date) && Number.isFinite(time) && new Date(time).toISOString().startsWith(date)
-}
 
 function records<T extends Trip | Claim>(raw:unknown, label:string, validate:(row:T)=>void): T[] {
   if (!Array.isArray(raw)) throw new Error(label+"列表损坏")
@@ -25,6 +25,7 @@ export function tripsFrom(raw:unknown) {
   const names = new Set<string>()
   return records<Trip>(raw,"行程",row=>{
     if (!validDate(row.from) || !validDate(row.to) || row.from > row.to) throw new Error("请核对行程起止日期")
+    if ([row.origin,row.destination].some(value=>value!==undefined && typeof value!=="string")) throw new Error("请核对行程出发地和目的地")
     if (names.has(row.name)) throw new Error("已有同名行程")
     names.add(row.name)
   })
@@ -56,9 +57,14 @@ export function checkProgress(p:Progress, claim=false) {
 export function claimsFrom(raw:unknown,index:readonly {id:string,progress:Progress|null}[]) {
   const available = new Map(index.map(row=>[row.id,row]))
   const linked = new Set<string>()
-  return records<Claim>(raw,"报销单",row=>{
-    if (!Object.hasOwn(stages,row.state) || typeof row.tripId!=="string" || !Array.isArray(row.invoiceIds) ||
+  const claims=records<Claim>(raw,"报销单",row=>{
+    if (!Object.hasOwn(stages,row.state) || !Array.isArray(row.trips) || !Array.isArray(row.invoiceIds) ||
         !Array.isArray(row.lines) || typeof row.recordIncome!=="boolean") throw new Error("报销单信息不完整")
+    tripsFrom(row.trips)
+    const validIds=(ids:string[])=>Array.isArray(ids) && ids.every(id=>typeof id==="string" && !!id) && new Set(ids).size===ids.length
+    if (row.ignored!==undefined && (row.state!=="draft" || !row.ignored || !validIds(row.ignored.invoiceIds) || !validIds(row.ignored.billIds)))
+      throw new Error("草稿排除的费用记录不完整")
+    if (row.supplementOf!==undefined && (!validIds(row.supplementOf) || row.supplementOf.includes(row.id))) throw new Error("补报单关联无效")
     if (!row.invoiceIds.length && !row.lines.length) throw new Error("请选择发票或添加无票费用")
     for (const item of row.lines) {
       if (typeof item?.name!=="string" || !item.name.trim() || typeof item.note!=="string") throw new Error("请填写无票费用名称")
@@ -82,6 +88,14 @@ export function claimsFrom(raw:unknown,index:readonly {id:string,progress:Progre
     if (!row.requestedFen) throw new Error("请填写申请金额")
     checkProgress(row,true)
   })
+  allowanceUsage(claims)
+  const parents=new Map(claims.map(c=>[c.id,c]))
+  for (const c of claims) for (const id of c.supplementOf ?? []) {
+    const parent=parents.get(id)
+    if (!parent || parent.supplementOf?.length || !parent.trips.some(t=>c.trips.some(other=>other.id===t.id)))
+      throw new Error("请保留补报单对应的原单和共同的行程")
+  }
+  return claims
 }
 
 /** 账本快照的反向索引。只保存引用，不额外持久化。 */
@@ -90,17 +104,23 @@ export function indexClaims(claims:readonly Claim[]) {
   const byInvoice=new Map<string,Claim>()
   const byTrip=new Map<string,Claim[]>()
   const byExpense=new Map<string,Claim>()
+  const supplements=new Map<string,Claim[]>()
   for (const c of claims) {
     byId.set(c.id,c)
-    if (c.tripId) {
-      const list=byTrip.get(c.tripId) ?? []
+    for (const trip of c.trips) {
+      const list=byTrip.get(trip.id) ?? []
       list.push(c)
-      byTrip.set(c.tripId,list)
+      byTrip.set(trip.id,list)
+    }
+    for (const id of c.supplementOf ?? []) {
+      const list=supplements.get(id) ?? []
+      list.push(c)
+      supplements.set(id,list)
     }
     for (const id of c.invoiceIds) byInvoice.set(id,c)
     for (const r of c.lines) if (r.kind==="expense") byExpense.set(r.billId,c)
   }
-  return {byId,byTrip,byInvoice,byExpense}
+  return {byId,byTrip,byInvoice,byExpense,supplements}
 }
 
 export function indexClaimBills(bills:readonly Bill[], {byInvoice,byExpense}:ReturnType<typeof indexClaims>) {

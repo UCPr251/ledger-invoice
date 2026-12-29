@@ -39,15 +39,21 @@ Enable **报销单** to show a dedicated tab. Creating a request from a trip ope
 
 Use **导出发票** on a request to merge its invoices into a PDF or save all originals as a ZIP. Invoice filters have no effect on the export. Each invoice may belong to one request. Click a linked request on a trip or invoice to view it. Open a request from the bill editor without losing your draft. Select invoices and click **建报销单** to start a request. Click the trip name in the request to view the trip. Reverse settlement before deleting a request or removing expenses.
 
+### Combining trips
+
+- **行程 → 合并报销** combines multiple trips. Alternatively, select multiple trips in the request editor. Trips can include an optional origin, destination and note. Expand a trip to check its expenses. Selecting a shared invoice includes the entire document once and groups its bills by trip.
+- **查看新增费用** reviews late receipts and new eligible expenses on a draft. Save to apply the changes. Manually excluded items remain available for selection. Submitted and paid requests retain their trip snapshots and amounts. Use **生成补报单** to file a linked supplement or return the request to draft before editing the original costs.
+- **分行程统计** shows each trip's invoiced spending, other expenses, allowances, subtotals and settlement. Click through to the original trip or open the underlying bills. Copies include the per-trip breakdown.
+
 ### Travel allowances
 
-Choose **生成报销单** on a trip to include eligible invoices, marked expenses without receipts and daily allowances. Requests may also contain only allowances or other expenses without receipts. Select existing expenses or add a bill directly in the request. Daily and flat allowances do not create expenses. Set one or more daily rates under **管理 → 功能 → 设置差补**. The default is CNY 80 per day, including both travel dates. Adjust each line in half-day increments.
+Choose **生成报销单** on a trip to include eligible invoices, marked expenses without receipts and daily allowances. Requests may also contain only allowances or other expenses without receipts. Select existing expenses or add a bill directly in the request. Daily and flat allowances do not create expenses. Set one or more daily rates under **管理 → 功能 → 设置差补**. The default is CNY 80 per day, including both travel dates. Use **调整日期** to split transfer days, exclude time off or choose a date range. Each book permits a maximum of one day per calendar date and allowance name across all requests, including drafts. Gaps between trips are excluded. Unscheduled allowances on requests without trips use a manual day count.
 
-By default each settlement records the actual allowance as separate income. Confirm the allowance separately if the amounts differ. A trip with existing allowance income starts with this option unchecked. Open the income entry to update the original request. Reversing settlement removes the automatic income entry and preserves manual entries. Each book has its own preference. Changing it leaves prior settlements intact.
+By default each settlement records the actual allowance as separate income for each trip. Confirm the allowance separately if the amounts differ. A trip with manually recorded allowance income starts with this option unchecked. Open the income entry to update the original request. Reversing settlement removes the automatic income entry and preserves manual entries. Each book has its own preference. Changing it leaves prior settlements intact.
 
 ## Storage
 
-Version 0.7.0 changes the catalog, settings, invoice register and backup formats. Older storage and backups require separate conversion. The plugin stores each book under `data/storage/petal/ledger-invoice/books/<id>/`. Keep a copy of your old plugin and data before upgrading. The plugin does not migrate previous directories automatically. The synced `books.json` catalog contains book names and IDs. Amounts use integer fen. Let workspace sync finish before switching devices. Removing the last link to an invoice also removes its original file. Back up your ledger before confirming a full restore, which replaces the current book.
+Version 0.8.0 changes the catalog, trip, reimbursement and backup formats. Older storage and backups require separate conversion. The plugin stores each book under `data/storage/petal/ledger-invoice/books/<id>/`. Keep a copy of your old plugin and data before upgrading. The plugin does not migrate previous directories automatically. The synced `books.json` catalog contains book names and IDs. Amounts use integer fen. Let workspace sync finish before switching devices. Removing the last link to an invoice also removes its original file. Back up your ledger before confirming a full restore, which replaces the current book.
 
 ## Development
 

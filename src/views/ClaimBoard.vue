@@ -2,6 +2,8 @@
 import {computed,ref} from "vue"
 import {money,useLedger} from "@/app/ledger.ts"
 import {stages} from "@/domain/bills/workflow.ts"
+import {tripLabel,tripSpan} from "@/domain/bills/trip-days.ts"
+import {describeCosts} from "@/domain/bills/claim-costs.ts"
 import {addFen} from "@/domain/money/money.ts"
 import LedgerSelect from "@/components/LedgerSelect.vue"
 import InvoiceExportSheet from "@/components/InvoiceExportSheet.vue"
@@ -15,7 +17,7 @@ const exporting=computed(()=>l.claimIndex.byId.get(exportId.value))
 const records=computed(()=>{
   const term=query.value.trim().toLowerCase()
   return l.claims.filter(c=>(!state.value || c.state===state.value) &&
-    [c.name,c.note,l.features.trips ? l.tripOptions[c.tripId] : ""].join(" ").toLowerCase().includes(term))
+    [c.name,c.note,l.features.trips ? c.trips.map(t=>[tripLabel(t),t.note,l.tripOptions[t.id]].join(" ")).join(" ") : ""].join(" ").toLowerCase().includes(term))
 })
 const outstanding=computed(()=>l.claims.filter(c=>c.state==="submitted").reduce((n,c)=>addFen(n,c.requestedFen),0))
 </script>
@@ -39,7 +41,9 @@ const outstanding=computed(()=>l.claims.filter(c=>c.state==="submitted").reduce(
         <button class="claim-open" @click="l.showClaim(c.id)">
           <span>
             <span class="line"><strong>{{c.name}}</strong><span class="tag" :class="{paid:c.state==='paid'}">{{stages[c.state]}}</span></span>
-            <small v-if="l.features.trips && c.tripId">{{l.tripMap.get(c.tripId)?.from}} 至 {{l.tripMap.get(c.tripId)?.to}} · {{l.tripOptions[c.tripId]}}</small>
+            <small v-if="l.features.trips && c.trips.length===1">{{c.trips[0].from}} 至 {{c.trips[0].to}} · {{tripLabel(c.trips[0])}}</small>
+            <small v-else-if="l.features.trips && c.trips.length">{{c.trips.length}} 个行程 · 覆盖 {{tripSpan(c.trips).days}} 天 · {{c.trips.map(t=>t.name).join('、')}}</small>
+            <small v-if="c.supplementOf?.length" class="trip-route">补报单 · {{c.supplementOf.map(id=>l.claimIndex.byId.get(id)?.name).join('、')}}</small>
             <small>{{c.invoiceIds.length}} 张发票 · {{c.lines.length}} 项无票费用</small>
           </span>
           <span class="claim-values">
@@ -51,7 +55,10 @@ const outstanding=computed(()=>l.claims.filter(c=>c.state==="submitted").reduce(
           </span>
         </button>
         <footer class="line">
-          <button v-if="l.features.trips && c.tripId" class="link" @click="l.navigate('trips',false,'all',c.tripId)">查看行程</button>
+          <button v-if="l.features.trips && c.state==='draft' && l.additions.get(c.id)?.count" class="link" @click="l.claimEditor={original:c,review:true}">
+            可补入 {{describeCosts(l.additions.get(c.id)!)}}
+          </button>
+          <button v-else-if="l.features.trips && c.trips.length===1" class="link" @click="l.navigate('trips',false,'all',c.trips[0].id)">查看行程</button>
           <button class="link" @click="l.claimEditor={original:c}"><Glyph name="edit"/>编辑</button>
           <button v-if="c.invoiceIds.length" class="link" @click="exportId=c.id"><Glyph name="export"/>导出发票</button>
           <button class="link" @click="l.showClaim(c.id)">查看统计<Glyph name="right"/></button>

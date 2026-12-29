@@ -74,7 +74,7 @@ defineExpose({
         </template>
       </div>
     </main>
-    <ClaimEditor v-if="l.claimEditor && l.claiming" v-bind="l.claimEditor" @close="l.claimEditor=null"/>
+    <ClaimEditor v-if="l.claimEditor && l.claiming" :options="l.claimEditor" @close="l.claimEditor=null"/>
     <BatchSheet v-else-if="l.batchFiles" :files="l.batchFiles"/>
     <BillSheet v-else-if="l.editor" :key="l.editor.bill?.id || 'new'" :bill="l.editor.bill" :seed="l.editor.seed"/>
     <Sheet v-if="l.peekClaimId && l.claimIndex.byId.has(l.peekClaimId)" title="关联报销单" class="claim-peek" @close="l.peekClaimId=''">

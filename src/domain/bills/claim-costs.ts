@@ -1,0 +1,86 @@
+import type {Bill,Claim,Trip} from "../model.ts"
+import type {InvoiceGroup} from "../invoices/register.ts"
+import {addFen} from "../money/money.ts"
+
+export interface PendingCosts {
+  invoices:ReadonlyMap<string,InvoiceGroup[]>
+  expenses:ReadonlyMap<string,Bill[]>
+}
+
+export interface ClaimSelection {
+  invoiceIds:readonly string[]
+  billIds:readonly string[]
+}
+
+export function invoiceTrips(group:InvoiceGroup) {
+  return [...new Set(group.bills.map(b=>b.tripId || ""))]
+}
+
+/** 仅预选完整落在本次行程内的发票。跨范围的整票保留供手选，不能自动带入其他行程的支出。 */
+export function pendingCosts(trips:readonly Trip[],pending:PendingCosts,skip?:ClaimSelection) {
+  const ids=new Set(trips.map(t=>t.id))
+  const seen=new Set(skip?.invoiceIds)
+  const omitted=new Set(skip?.billIds)
+  const invoices:InvoiceGroup[]=[], outside:InvoiceGroup[]=[], expenses:Bill[]=[]
+  let amountFen=0
+  for (const id of ids) {
+    for (const group of pending.invoices.get(id) ?? []) {
+      if (seen.has(group.invoice.id)) continue
+      seen.add(group.invoice.id)
+      if (group.bills.some(b=>!ids.has(b.tripId || ""))) {
+        outside.push(group)
+        continue
+      }
+      invoices.push(group)
+      amountFen=addFen(amountFen,group.amountFen)
+    }
+    for (const bill of pending.expenses.get(id) ?? []) {
+      if (omitted.has(bill.id)) continue
+      expenses.push(bill)
+      amountFen=addFen(amountFen,bill.amountFen)
+    }
+  }
+  return {invoices,expenses,outside,amountFen,count:invoices.length+expenses.length}
+}
+
+export type Costs=ReturnType<typeof pendingCosts>
+
+export function claimAdditions(claim:Claim,pending:PendingCosts) {
+  return pendingCosts(claim.trips,pending,{
+    invoiceIds:[...claim.invoiceIds,...claim.ignored?.invoiceIds ?? []],
+    billIds:[...claim.lines.flatMap(r=>r.kind==="expense"?[r.billId]:[]),...claim.ignored?.billIds ?? []],
+  })
+}
+
+/** 发票入口只带入勾选的整张票，行程从全部关联账单推断。 */
+export function relatedTrips(rows:readonly Bill[],trips:ReadonlyMap<string,Trip>) {
+  const selected=new Map<string,Trip>()
+  for (const bill of rows) {
+    const trip=trips.get(bill.tripId ?? "")
+    if (trip) selected.set(trip.id,trip)
+  }
+  return [...selected.values()]
+}
+
+export function describeCosts(costs:Costs) {
+  return [costs.invoices.length ? costs.invoices.length+" 张发票" : "",
+    costs.expenses.length ? costs.expenses.length+" 笔无票支出" : ""].filter(Boolean).join("、")
+}
+
+/** 从原单发起补报，仅预选有待申请费用的行程。无候选时保留原范围，便于补登支出。 */
+export function supplementTrips(trips:readonly Trip[],pending:PendingCosts) {
+  const costs=pendingCosts(trips,pending)
+  const ids=new Set([...costs.expenses,...costs.invoices.flatMap(g=>g.bills)].map(b=>b.tripId))
+  return ids.size ? trips.filter(t=>ids.has(t.id)) : [...trips]
+}
+
+/** 补报始终指回最初的原单，避免多次补报形成链条。 */
+export function sourceClaims(trips:readonly Trip[],byTrip:ReadonlyMap<string,Claim[]>) {
+  const ids=new Set<string>()
+  for (const t of trips) {
+    for (const claim of byTrip.get(t.id) ?? []) {
+      if (!claim.supplementOf?.length && (claim.state==="submitted" || claim.state==="paid")) ids.add(claim.id)
+    }
+  }
+  return [...ids]
+}

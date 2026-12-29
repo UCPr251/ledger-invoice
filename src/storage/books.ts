@@ -76,7 +76,7 @@ export class BookLibrary {
     const raw = await this.root.read(INDEX)
     if (raw == null || raw === "") return []
     const doc = typeof raw === "string" ? JSON.parse(raw) : raw
-    if (doc?.version !== 5 || !Array.isArray(doc.books) || !doc.books.length) throw new Error("账本目录格式错误")
+    if (doc?.version !== 6 || !Array.isArray(doc.books) || !doc.books.length) throw new Error("账本目录格式错误")
     const books: Book[] = []
     for (const entry of doc.books) {
       if (typeof entry?.id !== "string" || !validId(entry.id) || books.some(b => b.id === entry.id)
@@ -136,7 +136,7 @@ export class BookLibrary {
   }
 
   private publish(books: Book[]) {
-    return this.root.write(INDEX, {version: 5, books})
+    return this.root.write(INDEX, {version: 6, books})
   }
 
   private lock<T>(action: () => Promise<T>) {

@@ -1,5 +1,5 @@
 import { accounting, metricBills, refundPrefix } from "../domain/bills/accounting.ts"
-import { checkLinks, checkSettings, claimIncome, defaultAllowance, incomePrefix } from "../domain/bills/allowance.ts"
+import { checkLinks, checkSettings, claimIncomes, defaultAllowance, incomePrefix } from "../domain/bills/allowance.ts"
 import type {
   Bill,
   Attachment, Trip, Claim, Progress,
@@ -185,9 +185,7 @@ export class LedgerRepository {
     }
     const source=register ?? await this.loadInvoiceIndex()
     issues.push(...source.issues)
-    for (const claim of source.claims) {
-      const income=claimIncome(claim)
-      if (!income) continue
+    for (const claim of source.claims) for (const income of claimIncomes(claim)) {
       const month=income.date.slice(0,7)
       if ((!from || month>=from) && (!to || month<=to)) bills.push(income)
     }
@@ -203,7 +201,8 @@ export class LedgerRepository {
     if (original.type!=="expense" || original.invoiceId || original.needsInvoice) return
     if (original.progress?.state==="paid" && (!next || next.invoiceId || next.needsInvoice || next.type!=="expense" || next.amountFen!==original.amountFen))
       throw new Error("请先撤销无票支出到账再修改")
-    if (next && next.type==="expense" && !next.invoiceId && !next.needsInvoice && next.amountFen===original.amountFen && JSON.stringify(next.progress)===JSON.stringify(original.progress)) return
+    if (next && next.type==="expense" && !next.invoiceId && !next.needsInvoice && next.amountFen===original.amountFen &&
+        next.tripId===original.tripId && next.date===original.date && JSON.stringify(next.progress)===JSON.stringify(original.progress)) return
     const {claims}=await this.requireRegister()
     if (claims.some(c=>c.lines.some(row=>row.kind==="expense" && row.billId===original.id))) {
       throw new Error("无票支出已关联报销单，请先在报销单中移除")
@@ -255,7 +254,8 @@ export class LedgerRepository {
     const source=original ?? current[at]
     if (source?.invoiceId && source.invoiceId!==bill.invoiceId) await this.checkUnlink(source)
     if (source) await this.checkExpenseLink(source,bill)
-    if (bill.invoiceId && (source?.invoiceId!==bill.invoiceId || source.amountFen!==bill.amountFen || source.type!==bill.type)) {
+    if (bill.invoiceId && (source?.invoiceId!==bill.invoiceId || source.amountFen!==bill.amountFen || source.type!==bill.type ||
+        source.tripId!==bill.tripId || source.date!==bill.date)) {
       const register=await this.requireRegister()
       if (register.claims.some(c=>c.invoiceIds.includes(bill.invoiceId)) ||
           register.value.find(i=>i.id===bill.invoiceId)?.progress?.state==="paid") throw new Error("请先解除报销单关联或撤销到账后再修改发票支出")
@@ -485,7 +485,7 @@ export class LedgerRepository {
 
   private writeRegister(invoices:InvoiceIndexRow[], claims:Claim[]) {
     claimsFrom(claims,invoices)
-    return this.port.write(INVOICE_INDEX_FILE, {version:4,invoices,claims})
+    return this.port.write(INVOICE_INDEX_FILE, {version:5,invoices,claims})
   }
 
   private async checkUnlink(bill:Bill) {
@@ -504,16 +504,18 @@ export class LedgerRepository {
       throw new Error("报销单已更改，请刷新后重试")
     }
     const kept = claims.filter(c=>c!==old)
-    if (old?.state==="paid") {
-      const keys=(c:Claim)=>[[...c.invoiceIds].sort(),c.lines.flatMap(r=>r.kind==="expense"?[r.billId]:[]).sort()]
-      if (!next || JSON.stringify(keys(old))!==JSON.stringify(keys(next))) throw new Error("请先撤销到账再删除或变更关联费用")
+    if (old && (old.state==="paid" || old.state==="submitted")) {
+      const composition=(c:Claim)=>JSON.stringify([c.trips,c.invoiceIds,c.lines,c.requestedFen,c.supplementOf])
+      if (next ? composition(old)!==composition(next) : old.state==="paid") {
+        throw new Error(old.state==="paid" ? "请先撤销到账再删除或变更关联费用" : "已提交的费用已固定，请补报或将进度改回待提交后保存")
+      }
     }
     if (next) {
       kept.unshift(next)
       claimsFrom(kept,rows)
       const bills=await this.loadBills(undefined,undefined,{claims,issues:[]})
       if (bills.issues.length) throw new Error("无法核对关联账单")
-      const trips=next.tripId ? await this.loadTrips() : []
+      const trips=next.trips.length ? await this.loadTrips() : []
       checkLinks([next],bills.value,new Set(trips.map(t=>t.id)))
       accounting(bills.value,rows,kept)
       const latest=await this.requireRegister()
@@ -536,13 +538,13 @@ export class LedgerRepository {
     }
     if (!next) {
       const register=await this.requireRegister()
-      if (register.claims.some(c=>c.tripId===old?.id)) throw new Error("请先解除报销单与行程的关联")
+      if (register.claims.some(c=>c.trips.some(t=>t.id===old?.id))) throw new Error("请先解除报销单与行程的关联")
       const bills = await this.loadBills(undefined,undefined,register)
       if (bills.issues.length || bills.value.some(b=>b.tripId===old?.id)) throw new Error("请先解除账单与行程的关联")
     }
     const kept = trips.filter(t=>t!==old)
     if (next) kept.unshift(next)
-    await this.port.write("trips.json",{version:1,trips:tripsFrom(kept)})
+    await this.port.write("trips.json",{version:2,trips:tripsFrom(kept)})
   }
 
   readAttachment(id:string) { return this.port.readBytes(attachmentPath(id)) }

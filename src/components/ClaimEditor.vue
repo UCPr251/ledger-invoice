@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import {computed,ref,watch} from "vue"
+import {computed,ref,shallowRef,watch} from "vue"
+import {useClaimDraft,type ClaimEditorOptions} from "@/app/claim-draft.ts"
 import {message,money,useLedger} from "@/app/ledger.ts"
 import {allocate,expenseTotal} from "@/domain/bills/accounting.ts"
-import type {Bill,Claim} from "@/domain/model.ts"
+import type {Bill,Claim,Trip} from "@/domain/model.ts"
 import {localToday} from "@/domain/bills/dates.ts"
-import {expenseLine,lineInput,paidAllowance,parseLine,sumLines,tripDays,tripDefaults,type LineInput} from "@/domain/bills/allowance.ts"
+import {applyCalendar,calendarPlan,type CalendarPlan} from "@/domain/bills/allowance-calendar.ts"
+import {tripSpan} from "@/domain/bills/trip-days.ts"
+import {describeCosts,invoiceTrips,type ClaimSelection} from "@/domain/bills/claim-costs.ts"
+import {paidAllowance,parseLine,sumLines,type LineInput} from "@/domain/bills/allowance.ts"
 import {addFen,formatFen,parseYuanToFen} from "@/domain/money/money.ts"
 import {sumGroups} from "@/domain/invoices/register.ts"
 import type {InvoiceIndexRow} from "@/storage/normalize.ts"
@@ -15,38 +19,66 @@ import Sheet from "./Sheet.vue"
 import DateField from "./DateField.vue"
 import InvoicePreview from "./InvoicePreview.vue"
 import ClaimLines from "./ClaimLines.vue"
+import AllowanceCalendar from "./AllowanceCalendar.vue"
+import ClaimRoutes from "./ClaimRoutes.vue"
+import ClaimTripPicker from "./ClaimTripPicker.vue"
+import ClaimAdditions from "./ClaimAdditions.vue"
 
-const props=defineProps<{original?:Claim,tripId?:string,invoiceIds?:string[]}>()
+const {options:props}=defineProps<{options:ClaimEditorOptions}>()
 const emit=defineEmits<{close:[]}>()
 const l=useLedger(), original=props.original
-const creating=ref(false)
+const {draft,lines,selected,selectedIds,selectedTrips,selectedBare,bills,additions,parents,usage,locked,
+  invoice,bare,append,changeTrips,metadata}=useClaimDraft(props)
+const creating=ref(false), picking=ref(false), reviewing=ref(!!props.review)
+const calendar=shallowRef<{row:LineInput,plan:CalendarPlan}>()
 const preview=ref<InvoiceIndexRow>(), error=ref(""), busy=ref(false), removing=ref(false)
-const query=ref(""), allTrips=ref(false), expanded=ref(false)
+const query=ref(""), allTrips=ref(false), expanded=ref(!draft.value.invoiceIds.length && !draft.value.trips.length)
 const originalIds=new Set(original?.invoiceIds)
 const options=computed(()=>l.groups.filter(g=>{
   const id=g.invoice.id
-  return originalIds.has(id) || (g.invoice.progress && g.invoice.progress.state!=="paid" && !l.claimMap.has(id) && g.bills.every(b=>b.type==="expense"))
+  return originalIds.has(id) || (g.invoice.progress && ["draft","returned"].includes(g.invoice.progress.state) &&
+    !l.claimMap.has(id) && g.bills.every(b=>b.type==="expense"))
 }))
-const draft=ref<Claim>(original ? {...original,invoiceIds:[...original.invoiceIds]} : {
-  id:crypto.randomUUID(),name:"",state:"draft",tripId:"",invoiceIds:[],lines:[],
-  requestedFen:0,paidFen:0,allowancePaidFen:0,recordIncome:false,paidOn:"",submittedOn:"",note:"",
-})
-const trip=computed(()=>l.tripMap.get(draft.value.tripId))
-const lines=ref<LineInput[]>(original?.lines.map(lineInput) ?? [])
-function bareLine(b:Bill) {
-  return lineInput(expenseLine(b,l.categoryMap.get(b.categoryId)?.name || "未分类"))
-}
-function created(b:Bill) {
-  lines.value.push(bareLine(b))
-  creating.value=false
-}
-const selectedIds=computed(()=>new Set(draft.value.invoiceIds))
-const selected=computed(()=>options.value.filter(g=>selectedIds.value.has(g.invoice.id)))
+const span=computed(()=>tripSpan(draft.value.trips))
 const invoiceAmount=computed(()=>sumGroups(selected.value))
-const shown=computed(()=>options.value.filter(g=>{
-  if (trip.value && !allTrips.value && !selectedIds.value.has(g.invoice.id) && !g.bills.some(b=>b.tripId===draft.value.tripId)) return false
-  return [g.invoice.fileName,g.invoice.invoiceNumber,...g.bills.map(b=>b.remark)].join(" ").includes(query.value.trim())
-}))
+const shown=computed(()=>{
+  const groups=new Map<string,typeof options.value>()
+  for (const g of options.value) {
+    if (selectedTrips.value.size && !allTrips.value && !selectedIds.value.has(g.invoice.id) && !g.bills.some(b=>selectedTrips.value.has(b.tripId || ""))) continue
+    const ids=invoiceTrips(g)
+    const route=ids.map(id=>l.tripOptions[id] || "无行程").join("、")
+    const text=[g.invoice.fileName,g.invoice.invoiceNumber,route,...g.bills.flatMap(b=>[b.date,b.remark])].join(" ").toLowerCase()
+    if (!text.includes(query.value.trim().toLowerCase())) continue
+    const key=!l.features.trips ? "" : ids.length>1?"跨行程整票":route
+    const list=groups.get(key) ?? []
+    list.push(g)
+    groups.set(key,list)
+  }
+  return groups
+})
+function chooseTrips(routes:Trip[]) {
+  changeTrips(routes)
+  picking.value=false
+  allTrips.value=false
+  query.value=""
+  expanded.value=!draft.value.trips.length && !draft.value.invoiceIds.length
+}
+function created(b:Bill) {bare(b,true);creating.value=false}
+function adjust(row:LineInput) {
+  if (!row.name.trim()) {error.value="请先填写差补名称";return}
+  try {
+    calendar.value={row,plan:calendarPlan(draft.value.trips,lines.value,row.name,usage.value)}
+    error.value=""
+  } catch(e) {error.value=message(e)}
+}
+function confirmCalendar(plan:CalendarPlan) {
+  lines.value=applyCalendar(lines.value,calendar.value!.row,plan.chosen)
+  calendar.value=undefined
+}
+function addSelected(selection?:ClaimSelection) {
+  append(selection)
+  reviewing.value=false
+}
 const totals=computed(()=>{
   try {
     const sums=sumLines(lines.value.map(parseLine))
@@ -55,43 +87,10 @@ const totals=computed(()=>{
 })
 const requested=ref(""), received=ref(original?.paidFen ? formatFen(original.paidFen) : "")
 const subsidy=ref(original?.state==="paid" && sumLines(original.lines).allowance ? formatFen(original.allowancePaidFen) : "")
-let lastSeed="", lastName=""
-function composition() { return JSON.stringify([draft.value.invoiceIds,lines.value]) }
-function pickTrip(id:string) {
-  const c=draft.value
-  const refill=!original && (!lastSeed || lastSeed===composition())
-  c.tripId=id
-  if (refill) {
-    const seed=trip.value ? tripDefaults(trip.value,l.allowance,l.claimIndex.byTrip,l.pendingInvoices) : {invoices:[],lines:[]}
-    c.invoiceIds=props.invoiceIds ? [...props.invoiceIds] : seed.invoices.map(g=>g.invoice.id)
-    lines.value=props.invoiceIds ? [] : [...seed.lines.map(lineInput),...(l.pendingBare.get(id) ?? []).map(bareLine)]
-    lastSeed=composition()
-    expanded.value=!c.invoiceIds.length && !trip.value
-  } else {
-    l.notify("已保留原费用，请核对行程和天数")
-  }
-  if (!c.name || c.name===lastName) {
-    c.name=lastName=trip.value ? trip.value.name+"差旅费" : ""
-  }
-  allTrips.value=false
-  query.value=""
-}
-if (!original) pickTrip(props.tripId || "")
-else if (original.requestedFen!==totals.value?.requested) requested.value=formatFen(original.requestedFen)
-
-const existing=computed(()=>(l.claimBills.allowances.get(draft.value.tripId) ?? []).filter(b=>b.claimId!==draft.value.id))
-const repeatedRates=computed(()=>{
-  const names=new Set((l.claimIndex.byTrip.get(draft.value.tripId) ?? []).filter(c=>c.id!==draft.value.id)
-    .flatMap(c=>c.lines.filter(r=>r.kind==="allowance").map(r=>r.name)))
-  return lines.value.some(row=>{
-    if (row.kind!=="allowance") return false
-    if (names.has(row.name.trim())) return true
-    names.add(row.name.trim())
-    return false
-  })
-})
+if (original && original.requestedFen!==totals.value?.requested) requested.value=formatFen(original.requestedFen)
+const existing=computed(()=>draft.value.trips.flatMap(t=>(l.claimBills.allowances.get(t.id) ?? []).filter(b=>!b.claimId)))
 const record=ref(original?.state==="paid" && original.allowancePaidFen ? original.recordIncome : l.allowance.autoIncome && !existing.value.length)
-watch(()=>[draft.value.tripId,existing.value.map(b=>b.id).join(",")].join("/"),()=>{
+watch(()=>existing.value.map(b=>b.id).join(","),()=>{
   if (existing.value.length || original?.state!=="paid") record.value=l.allowance.autoIncome && !existing.value.length
 })
 function progress(value:string) {
@@ -112,7 +111,7 @@ const needSplit=computed(()=>{
   } catch {return true}
 })
 const expenseRows=computed(()=>{
-  const ids=new Set(lines.value.map(r=>r.billId))
+  const ids=new Set(lines.value.filter(r=>r.kind==="expense").map(r=>r.billId))
   return l.bills.filter(b=>ids.has(b.id) || selectedIds.value.has(b.invoiceId))
 })
 const paidExpenses=computed(()=>{
@@ -135,7 +134,8 @@ function custom() {
 function buildClaim():Claim {
   const c=draft.value
   if (selected.value.length!==c.invoiceIds.length) throw new Error("所选发票已变化，请重新核对")
-  const rows=lines.value.map(parseLine)
+  const rows=locked ? original!.lines : lines.value.map(parseLine)
+  if (c.trips.length && rows.some(r=>r.kind==="allowance" && !r.dates)) throw new Error("请为手填差补选择日期")
   const sums=sumLines(rows)
   const total=addFen(invoiceAmount.value,sums.total)
   const requestedFen=amountOr(requested.value,total)
@@ -149,7 +149,7 @@ function buildClaim():Claim {
   if (paid && manual.value && paidFen-allowancePaidFen<expenseTotal(expenseRows.value)) {
     result.allocations=expenseRows.value.map(b=>({billId:b.id,amountFen:parseYuanToFen(shares.value[b.id] ?? "")}))
   }
-  return result
+  return metadata(result)
 }
 async function save() {
   if (busy.value) return
@@ -159,30 +159,45 @@ async function save() {
     await l.repo.changeClaim(next,original)
     await l.refreshLocal()
     emit("close")
-    if (next && !original) l.showClaim(next.id)
+    if (next && (!original || props.review)) l.showClaim(next.id)
     l.notify(next?.recordIncome ? "已记差补收入 "+money(next.allowancePaidFen) : next?"报销单已保存":"已删除报销单")
   } catch(e) {error.value=message(e)}
   finally {busy.value=false}
 }
 </script>
 <template>
-  <BillSheet v-if="creating" :claim-trip="draft.tripId" @cancel="creating=false" @created="created"/>
-  <Sheet v-show="!preview && !creating" class="claim-editor" :title="removing?'删除报销单':original?'更新报销单':'新建报销单'" :busy="busy" @close="emit('close')">
+  <BillSheet v-if="creating" :claim-trip="draft.trips.length===1?draft.trips[0].id:''" @cancel="creating=false" @created="created"/>
+  <ClaimTripPicker v-if="picking" :trips="draft.trips" @close="picking=false" @apply="chooseTrips"/>
+  <ClaimAdditions v-if="reviewing" :costs="additions" @close="reviewing=false" @apply="addSelected"/>
+  <AllowanceCalendar v-if="calendar" :source="calendar.plan" :name="calendar.row.name" :trip-id="calendar.row.tripId" @apply="confirmCalendar" @close="calendar=undefined"/>
+  <Sheet v-show="!preview && !creating && !picking && !reviewing && !calendar" class="claim-editor" :title="removing?'删除报销单':original?'更新报销单':parents.length?'新建补报单':'新建报销单'" :busy="busy" @close="emit('close')">
     <p v-if="removing">确认删除「{{draft.name}}」？{{ original?.recordIncome?'对应的差补收入将一并撤销。':'' }}保留账单与发票，恢复各笔独立进度。</p>
     <template v-else>
-      <div v-if="l.features.trips" class="field">关联行程
-        <LedgerSelect :model-value="draft.tripId" label="关联行程" placeholder="不关联行程" :options="l.tripOptions" @update:model-value="pickTrip"/>
-        <small v-if="trip">{{trip.from}} 至 {{trip.to}} · {{tripDays(trip)}} 天</small>
+      <div v-if="l.features.trips" class="claim-scope stack">
+        <div class="line">
+          <b>关联行程{{draft.trips.length?' · '+draft.trips.length+' 个':''}}</b>
+          <button v-if="!locked" class="link" @click="picking=true"><Glyph :name="draft.trips.length?'edit':'plus'"/>{{draft.trips.length?'调整行程':'选择行程'}}</button>
+        </div>
+        <ClaimRoutes :trips="draft.trips" :lines="lines" :options="options" :selected-ids="selectedIds" :selected-bare="selectedBare"
+          :locked="locked" :claim-id="draft.id" @invoice="invoice" @bare="bare" @preview="preview=$event"/>
+        <small v-if="draft.trips.length">覆盖 {{span.days}} 天<span v-if="span.overlap"> · 重叠 {{span.overlap}} 天</span><span v-if="span.gaps"> · 间隔 {{span.gaps}} 天</span></small>
+        <small v-if="parents.length">原单 · {{parents.map(c=>c.name).join('、')}}。补报仅预选未申请的支出，可手动添加剩余差补。</small>
+      </div>
+      <div v-if="!locked && original?.state==='draft' && additions.count" class="claim-topup">
+        <span class="grow">新增 {{describeCosts(additions)}}<b> · {{money(additions.amountFen)}}</b></span>
+        <button class="link" @click="reviewing=true">逐项核对</button>
+        <button @click="addSelected()">全部补入</button>
       </div>
       <label class="field">报销单名称<input v-model="draft.name" maxlength="96" placeholder="例如，12 月重庆差旅费"></label>
       <div class="work-figures">
         <div>发票费用<b>{{money(invoiceAmount)}}</b></div>
-        <div>无票费用<b>{{totals?money(totals.total):'待填写'}}</b></div>
+        <div>无票支出<b>{{totals?money(totals.expense):'待填写'}}</b></div>
+        <div>补贴<b>{{totals?money(totals.allowance):'待填写'}}</b></div>
       </div>
       <div class="pair">
         <div class="field">报销进度<LedgerSelect :model-value="draft.state==='draft'?'':draft.state" label="报销进度" placeholder="待提交"
           :options="{submitted:'已提交',returned:'已退回',paid:'已到账'}" @update:model-value="progress"/></div>
-        <label class="field">申请金额（元）<input v-model="requested" inputmode="decimal" :placeholder="totals?formatFen(totals.requested):'费用合计'"></label>
+        <label class="field">申请金额（元）<input v-model="requested" :disabled="locked" inputmode="decimal" :placeholder="totals?formatFen(totals.requested):'费用合计'"></label>
         <label v-if="draft.state!=='draft'" class="field">提交日期<DateField v-model="draft.submittedOn" label="提交日期"/></label>
         <template v-if="draft.state==='paid'">
           <label class="field">到账日期<DateField v-model="draft.paidOn" label="到账日期"/></label>
@@ -190,7 +205,7 @@ async function save() {
           <label v-if="totals?.allowance" class="field">实收补贴（元）<input v-model="subsidy" inputmode="decimal" :placeholder="needSplit?'请核对填写':formatFen(totals.allowance)"></label>
         </template>
       </div>
-      <small v-if="original?.state==='paid'" class="hint">删除或调整关联费用前，请先将进度改回已提交并保存，原回款会同步撤销。</small>
+      <small v-if="locked" class="hint">已固定行程和费用。调整前请先改回待提交或已退回并保存。{{original?.state==='paid'?'撤销到账会同步撤销本单回款。':''}}</small>
       <div v-if="draft.state==='paid' && totals?.allowance" class="settlement stack">
         <small v-if="needSplit">实收、申请或费用合计有差额，请确认实收补贴。未收到补贴时填 0。</small>
         <p v-if="existing.length" class="warn">此行程已有 {{existing.length}} 笔差补收入，合计 {{money(existing.reduce((n,b)=>addFen(n,b.amountFen),0))}}。请避免重复入账。</p>
@@ -212,28 +227,35 @@ async function save() {
         </template>
       </div>
       <small v-if="original?.recordIncome && (draft.state!=='paid' || !record || !totals?.allowance)" class="warn">保存后将撤销本单生成的差补收入。</small>
-      <div v-if="requested && totals && payable!==totals.requested" class="line">
+      <div v-if="!locked && requested && totals && payable!==totals.requested" class="line">
         <small>费用合计 {{money(totals.requested)}}</small><button class="link" @click="requested=''">用费用合计</button>
       </div>
-      <div class="line claim-heading">
-        <b>发票 · 已选 {{draft.invoiceIds.length}} 张</b>
-        <button class="link" :aria-expanded="expanded" @click="expanded=!expanded">{{expanded?'收起':'选择与核对'}}<Glyph name="down"/></button>
-      </div>
-      <template v-if="expanded">
-        <label v-if="trip" class="check-line"><input type="checkbox" v-model="allTrips">也显示行程外的发票</label>
-        <input v-if="options.length>4" v-model="query" type="search" placeholder="搜索发票或账单备注">
-        <div class="claim-picker">
-          <div v-for="g in shown" :key="g.invoice.id" class="line">
-            <label class="grow"><input v-model="draft.invoiceIds" type="checkbox" :value="g.invoice.id">
-              <span>{{g.invoice.fileName}}<small>{{g.bills[0].date}} · 整张票 {{money(g.amountFen)}}{{g.invoice.progress?.state==='submitted'?' · 已单独提交，注意勿重复申请':''}}</small></span>
-            </label>
-            <button class="link" @click="preview=g.invoice">预览</button>
-          </div>
-          <small v-if="!shown.length">暂无可选的支出发票。可以单独申请无票费用。</small>
+      <template v-if="!locked">
+        <div class="line claim-heading">
+          <b>发票 · 已选 {{draft.invoiceIds.length}} 张</b>
+          <button class="link" :aria-expanded="expanded" @click="expanded=!expanded">{{expanded?'收起':'选择与核对'}}<Glyph name="down"/></button>
         </div>
+        <small v-if="additions.outside.length" class="warn">另有 {{additions.outside.length}} 张发票包含所选行程外的账单。请展开核对，勾选后会带入整票并关联涉及的行程。</small>
+        <template v-if="expanded">
+          <label v-if="draft.trips.length && l.features.trips" class="check-line"><input type="checkbox" v-model="allTrips">也显示行程外的发票</label>
+          <input v-if="options.length>4" v-model="query" type="search" placeholder="搜索发票、行程或账单备注">
+          <div class="claim-picker">
+            <template v-for="[label,groups] in shown" :key="label">
+              <b v-if="label" class="receipt-route">{{label}}</b>
+              <div v-for="g in groups" :key="g.invoice.id" class="line">
+                <label class="grow"><input type="checkbox" :checked="selectedIds.has(g.invoice.id)" @change="invoice(g,!selectedIds.has(g.invoice.id))">
+                  <span>{{g.invoice.fileName}}<small>{{g.bills[0].date}} · 整张票 {{money(g.amountFen)}}</small>
+                    <small v-if="l.features.trips && invoiceTrips(g).length>1" class="shared-note">含 {{invoiceTrips(g).map(id=>l.tripMap.get(id)?.name || '无行程').join('、')}}，按整张票报销</small>
+                  </span>
+                </label>
+                <button class="link" @click="preview=g.invoice">预览</button>
+              </div>
+            </template>
+            <small v-if="!shown.size">暂无可选的支出发票。可以单独申请无票费用。</small>
+          </div>
+        </template>
+        <ClaimLines @create="creating=true" @toggle="bare" @adjust="adjust" v-model="lines" :trips="draft.trips" :usage="usage" :bill-map="bills" :claim-id="draft.id"/>
       </template>
-      <small v-if="repeatedRates" class="warn">同名补贴已在本单或该行程其他报销单中出现，请确认天数没有重复。</small>
-      <ClaimLines @create="creating=true" v-model="lines" :days="trip?tripDays(trip):1" :trip-id="draft.tripId" :claim-id="draft.id"/>
       <label class="field">报销单备注<input v-model="draft.note" placeholder="例如，差额或退回原因"></label>
     </template>
     <template #footer>

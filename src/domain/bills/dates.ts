@@ -24,3 +24,8 @@ export function monthRange(monthKey: string): { from: string, to: string } {
   const day = String(last).padStart(2, "0")
   return { from: `${match[1]}-${match[2]}-01`, to: `${match[1]}-${match[2]}-${day}` }
 }
+
+export function validDate(date:string) {
+  const time = Date.parse(date + "T00:00:00Z")
+  return /^\d{4}-\d\d-\d\d$/.test(date) && Number.isFinite(time) && new Date(time).toISOString().startsWith(date)
+}

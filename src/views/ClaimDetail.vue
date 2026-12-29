@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import {computed,ref} from "vue"
 import {money,useLedger} from "@/app/ledger.ts"
-import type {Claim} from "@/domain/model.ts"
+import type {Claim,Trip} from "@/domain/model.ts"
 import type {InvoiceIndexRow} from "@/storage/normalize.ts"
 import {breakdown,claimReport,claimText,lineFormula} from "@/domain/bills/claim-report.ts"
-import {lineAmount,tripDays} from "@/domain/bills/allowance.ts"
+import {lineAmount} from "@/domain/bills/allowance.ts"
+import {dateSummary,tripDays,tripRoute,tripSpan} from "@/domain/bills/trip-days.ts"
+import {describeCosts} from "@/domain/bills/claim-costs.ts"
 import {stages} from "@/domain/bills/workflow.ts"
 import {uppercaseYuan} from "@/domain/money/uppercase.ts"
 import Glyph from "@/components/Glyph.vue"
@@ -16,17 +18,29 @@ const props=defineProps<{claim:Claim,readOnly?:boolean}>()
 defineEmits<{export:[]}>()
 const l=useLedger()
 const report=computed(()=>claimReport(props.claim,l.claimBills.byClaim.get(props.claim.id) ?? [],l.categoryMap))
-const tripOpen=ref(false)
-const trip=computed(()=>l.features.trips ? l.tripMap.get(props.claim.tripId) : undefined)
-const duplicate=computed(()=>props.claim.recordIncome && props.claim.tripId
-  ? l.claimBills.allowances.get(props.claim.tripId)?.find(b=>!b.claimId && b.amountFen===props.claim.allowancePaidFen)
-  : undefined)
+const tripOpen=ref<Trip>()
+const trips=computed(()=>l.features.trips ? props.claim.trips : [])
+const trip=computed(()=>trips.value.length===1?trips.value[0]:undefined)
+const span=computed(()=>tripSpan(trips.value))
+const contributions=computed(()=>l.contributions.get(props.claim.id)!)
+const selected=ref("")
+const additions=computed(()=>l.additions.get(props.claim.id))
+const supplements=computed(()=>l.claimIndex.supplements.get(props.claim.id) ?? [])
+const duplicate=computed(()=>props.claim.recordIncome ? props.claim.trips.flatMap(t=>{
+  const entries=l.claimBills.allowances.get(t.id) ?? []
+  const auto=entries.find(b=>b.claimId===props.claim.id)
+  return entries.filter(b=>!b.claimId && b.amountFen===auto?.amountFen)
+})[0] : undefined)
+function openTrip(t:Trip) {
+  if (props.readOnly) tripOpen.value=t
+  else l.navigate("trips",false,"all",t.id)
+}
 const preview=ref<InvoiceIndexRow>()
 const byFile=ref(false), copyFallback=ref("")
 const delta=computed(()=>props.claim.requestedFen-report.value.totalFen)
 const difference=computed(()=>props.claim.paidFen-props.claim.requestedFen)
 async function copy() {
-  const text=claimText(props.claim,report.value,trip.value)
+  const text=claimText(props.claim,report.value,contributions.value)
   try {
     await navigator.clipboard.writeText(text)
     l.notify("已复制填报汇总和按日明细")
@@ -46,9 +60,14 @@ async function copy() {
       <div class="claim-identity">
         <div class="line"><h1>{{claim.name}}</h1><span>{{stages[claim.state]}}</span></div>
         <div v-if="trip" class="claim-dates">
-          <button class="link trip-jump" @click="readOnly?tripOpen=true:l.navigate('trips',false,'all',trip.id)"><Glyph name="trips"/>{{trip.name}}<Glyph name="right"/></button>
+          <button class="link trip-jump" @click="openTrip(trip)"><Glyph name="trips"/>{{trip.name}}<Glyph name="right"/></button>
           <span><Glyph name="calendar"/>{{trip.from}} 至 {{trip.to}} · {{tripDays(trip)}} 天</span>
+          <span v-if="tripRoute(trip)">{{tripRoute(trip)}}</span>
           <span v-if="trip.note">{{trip.note}}</span>
+        </div>
+        <div v-else-if="trips.length" class="claim-dates">
+          <span><Glyph name="trips"/>{{trips.length}} 个行程 · 覆盖 {{span.days}} 天</span>
+          <span>{{trips.map(t=>t.name).join('、')}}</span>
         </div>
         <div class="requested">申请金额 <strong>{{money(claim.requestedFen)}}</strong></div>
         <div class="uppercase">{{uppercaseYuan(claim.requestedFen)}}</div>
@@ -70,6 +89,55 @@ async function copy() {
       </div>
     </header>
 
+    <div v-if="!readOnly && trips.length && (claim.state==='submitted' || claim.state==='paid' || claim.state==='draft' && additions?.count)" class="claim-topup">
+      <span class="grow">
+        <b v-if="additions?.count">{{claim.state==='draft'?'新增':'可补报'}} {{describeCosts(additions)}} · {{money(additions.amountFen)}}</b>
+        <b v-else>有迟到的发票或漏报费用？</b>
+        <small>{{claim.state==='draft'?'确认并保存后才会计入本单。':'原单已固定，可以单独补报。'}}</small>
+      </span>
+      <button v-if="claim.state==='draft'" class="primary" @click="l.claimEditor={original:claim,review:true}">查看新增费用</button>
+      <button v-else @click="l.claimTrips(trips,claim)"><Glyph name="plus"/>生成补报单</button>
+    </div>
+    <div v-if="claim.supplementOf?.length || supplements.length" class="claim-family">
+      <button v-for="id in claim.supplementOf" :key="id" class="link" @click="l.showClaim(id)"><Glyph name="link"/>原单 · {{l.claimIndex.byId.get(id)?.name}}<Glyph name="right"/></button>
+      <button v-for="c in supplements" :key="c.id" class="link" @click="l.showClaim(c.id)"><Glyph name="link"/>补报 · {{c.name}} · {{stages[c.state]}}<Glyph name="right"/></button>
+    </div>
+    <section v-if="trips.length && (contributions.size>1 || trips.length>1)" class="card claim-routes">
+      <header class="line"><h2>分行程统计</h2><small>重叠 {{span.overlap}} 天 · 间隔 {{span.gaps}} 天</small></header>
+      <div v-for="row in contributions.values()" :key="row.id" class="route-share">
+        <div class="route-info">
+          <button v-if="row.trip" class="link" @click="openTrip(row.trip)">{{row.trip.name}}<Glyph name="right"/></button>
+          <b v-else>未关联行程</b>
+          <template v-if="row.trip">
+            <small v-if="tripRoute(row.trip)" class="trip-route">{{tripRoute(row.trip)}}</small>
+            <small>{{row.trip.from}} 至 {{row.trip.to}} · {{tripDays(row.trip)}} 天</small>
+            <small v-if="row.trip.note">{{row.trip.note}}</small>
+          </template>
+        </div>
+        <div class="route-amounts">
+          <span>有票支出<b>{{money(row.invoiceFen)}}</b></span>
+          <span>无票支出<b>{{money(row.expenseFen)}}</b></span>
+          <span>补贴<b>{{money(row.allowanceFen)}}</b></span>
+          <span>费用小计<b>{{money(row.totalFen)}}</b></span>
+        </div>
+        <div class="route-meta">
+          <small v-if="delta">申请分摊 {{money(row.requestedFen)}}</small>
+          <small v-if="claim.state==='paid'">已到账 {{money(row.paidFen)}}</small>
+          <button v-if="row.bills.length" class="link" :aria-expanded="selected==='trip/'+row.id" @click="selected=selected==='trip/'+row.id?'':'trip/'+row.id">
+            {{selected==='trip/'+row.id?'收起':row.bills.length+' 笔支出'}}<Glyph name="down"/>
+          </button>
+        </div>
+        <div v-if="selected==='trip/'+row.id" class="route-bills">
+          <div v-for="bill in row.bills" :key="bill.id" class="line">
+            <span class="grow">{{bill.date}} · {{l.categoryMap.get(bill.categoryId)?.name || '未分类'}}<small v-if="bill.remark">{{bill.remark}}</small></span>
+            <span>{{money(bill.amountFen)}}</span>
+            <button v-if="bill.invoiceId" class="link" @click="preview=l.invoiceMap.get(bill.invoiceId)">#{{report.receipts.get(bill.invoiceId)?.number}}</button>
+            <small v-else>无票</small>
+          </div>
+        </div>
+      </div>
+      <small>同一张发票按各笔账单归入行程，原件只导出一次。{{delta?'申请差额按费用占比分摊。':''}}{{claim.state==='paid'?'实收补贴按各行程补贴占比分摊。':''}}</small>
+    </section>
     <div v-if="duplicate && !readOnly" class="warn claim-duplicate">
       <span>同一行程在 {{duplicate.date}} 还有一笔手记差补 {{money(duplicate.amountFen)}}，与本单自动收入金额相同。如为同一笔，可编辑报销单，取消勾选「本次将实收补贴记为收入」。</span>
       <button @click="l.claimEditor={original:claim}">核对差补</button>
@@ -86,7 +154,11 @@ async function copy() {
       </div>
       <div v-for="(row,i) in report.extras" :key="i" class="report-row">
         <IconMark :icon="row.kind==='allowance'?'income':'other'" :custom-icons="l.icons"/>
-        <div class="grow"><b>{{row.name}}</b><small>{{lineFormula(row)}}</small><small v-if="row.note">{{row.note}}</small></div>
+        <div class="grow"><b>{{row.name}}</b>
+          <small v-if="trips.length && row.tripId">{{contributions.get(row.tripId)?.trip?.name}}</small>
+          <small>{{lineFormula(row)}}</small>
+          <small v-if="row.kind==='allowance' && row.dates">{{dateSummary(row.dates)}}</small>
+          <small v-if="row.note">{{row.note}}</small></div>
         <strong>{{money(lineAmount(row))}}</strong>
       </div>
       <div class="line report-total"><b>费用合计</b><strong>{{money(report.totalFen)}}</strong></div>
@@ -110,6 +182,7 @@ async function copy() {
             <div class="grow">
               <b>{{item.name}}</b>
               <small v-if="claim.state==='paid'">回款 {{money(l.finance.recovered.get(item.bill.id) ?? 0)}} · 自付 {{money(item.bill.amountFen-(l.finance.recovered.get(item.bill.id) ?? 0))}}</small>
+              <small v-if="trips.length>1">{{contributions.get(item.bill.tripId || '')?.trip?.name || '未关联行程'}}</small>
               <small v-if="item.note">{{item.note}}</small>
             </div>
             <strong>{{money(item.bill.amountFen)}}</strong>
@@ -130,11 +203,13 @@ async function copy() {
     </section>
   </article>
   <InvoicePreview v-if="preview" :file="preview" @close="preview=undefined"/>
-  <Sheet v-if="tripOpen && trip" title="关联行程" @close="tripOpen=false">
-    <h2>{{trip.name}}</h2><p>{{trip.from}} 至 {{trip.to}} · {{tripDays(trip)}} 天</p>
-    <p v-if="trip.note">{{trip.note}}</p>
+  <Sheet v-if="tripOpen" title="关联行程" @close="tripOpen=undefined">
+    <h2>{{tripOpen.name}}</h2>
+    <p v-if="tripRoute(tripOpen)">{{tripRoute(tripOpen)}}</p>
+    <p>{{tripOpen.from}} 至 {{tripOpen.to}} · {{tripDays(tripOpen)}} 天</p>
+    <p v-if="tripOpen.note">{{tripOpen.note}}</p>
     <small>关联报销单</small>
-    <div v-for="c in l.claimIndex.byTrip.get(trip.id)" :key="c.id" class="line">{{c.name}}<b>{{stages[c.state]}}</b></div>
+    <div v-for="c in l.claimIndex.byTrip.get(tripOpen.id)" :key="c.id" class="line">{{c.name}}<b>{{stages[c.state]}}</b></div>
   </Sheet>
   <Sheet v-if="copyFallback" title="复制填报数据" @close="copyFallback=''">
     <small>当前环境无法直接复制，请选中下方文本后复制。</small>

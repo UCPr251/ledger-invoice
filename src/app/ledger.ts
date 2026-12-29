@@ -1,4 +1,8 @@
 import { accounting, metricBills } from "@/domain/bills/accounting.ts"
+import type { ClaimEditorOptions } from "./claim-draft.ts"
+import { claimAdditions, sourceClaims, supplementTrips } from "@/domain/bills/claim-costs.ts"
+import { tripTotals } from "@/domain/bills/claim-report.ts"
+import { allowanceUsage, tripLabel } from "@/domain/bills/trip-days.ts"
 import { indexClaimBills } from "@/domain/bills/workflow.ts"
 import { checkLinks, defaultAllowance, pendingByTrip, pendingExpenses } from "@/domain/bills/allowance.ts"
 import { computed, inject, markRaw, reactive, ref, shallowRef, type InjectionKey } from "vue"
@@ -31,7 +35,7 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   const claimId=ref("")
   const peekClaimId=ref("")
   const basis=ref<Basis>("cash")
-  const claimEditor=shallowRef<{original?:Claim,tripId?:string,invoiceIds?:string[]}|null>(null)
+  const claimEditor=shallowRef<ClaimEditorOptions|null>(null)
   const claims = shallowRef<Claim[]>([])
   const trips = shallowRef<Trip[]>([])
   const tripId = ref("")
@@ -57,6 +61,20 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   const pendingInvoices=computed(()=>pendingByTrip(groups.value,claimIndex.value.byInvoice))
   const claimBills=computed(()=>indexClaimBills(bills.value,claimIndex.value))
   const tripMap=computed(()=>new Map(trips.value.map(t=>[t.id,t])))
+  const pending=computed(()=>({invoices:pendingInvoices.value,expenses:pendingBare.value}))
+  const usage=computed(()=>allowanceUsage(claims.value))
+  const contributions=computed(()=>new Map(claims.value.map(c=>[
+    c.id,tripTotals(c,claimBills.value.byClaim.get(c.id) ?? [],finance.value.recovered),
+  ])))
+  const additions=computed(()=>new Map(claims.value.filter(c=>c.trips.length && c.state!=="returned").map(c=>[
+    c.id,claimAdditions(c,pending.value),
+  ])))
+
+  function claimTrips(routes:Trip[],source?:Claim) {
+    const parents=source ? source.supplementOf ?? [source.id] : sourceClaims(routes,claimIndex.value.byTrip)
+    const scope=source ? supplementTrips(routes,pending.value) : routes
+    claimEditor.value={tripIds:scope.map(t=>t.id),supplementOf:parents}
+  }
   const budget = ref<number | null>(null)
   const invoiceDate = ref<InvoiceDatePreference>("actual")
   const error = ref("")
@@ -112,11 +130,12 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
         throw new Error("关联发票尚未同步完整，请稍后重试")
       }
       const flags = settings.value.features ?? {...defaults}
-      if (list.value.some(b=>b.tripId && !routes.some(t=>t.id===b.tripId))) throw new Error("行程尚未同步完整")
+      const routeIds=new Set(routes.map(t=>t.id))
+      if (list.value.some(b=>b.tripId && !routeIds.has(b.tripId))) throw new Error("行程尚未同步完整")
       if (!flags.trips || !routes.some(t=>t.id===tripId.value)) tripId.value = ""
       if ((!flags.trips && page.value==="trips") || (!flags.invoices && page.value==="invoices")) navigate("month")
       if (!flags.invoices && (batchFiles.value || editor.value?.seed)) close()
-      checkLinks(index.claims,list.value,new Set(routes.map(t=>t.id)))
+      checkLinks(index.claims,list.value,routeIds)
       finance.value=accounting(list.value,index.value,index.claims)
       basis.value=settings.value.basis
       if (!flags.invoices || !flags.claims) {
@@ -203,13 +222,13 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
     repo: markRaw(repo), bookName: computed(bookName), page, month, period, status, bills, categories, rules, icons, invoices, budget, ready, error,
     editor, batchFiles, invoiceDate, importing, toast, notify, navigate, refresh, refreshLocal, close, edit, recognize, saved, download,
     features, claims, trips, tripId, allowance, claimEditor, showClaim, claimId,
-    claimIndex, claimBills, groups, pendingInvoices, tripMap, pendingBare, peekClaimId,
+    claimIndex, claimBills, groups, pending, tripMap, peekClaimId, usage, contributions, additions, claimTrips,
     finance, visibleBills, basis, measure, setBasis,
     expenseClaims:computed(()=>claimIndex.value.byExpense),
     matching: computed(()=>features.value.invoices && features.value.matching),
     claiming: computed(()=>features.value.invoices && features.value.claims),
     claimMap:computed(()=>claimIndex.value.byInvoice),
-    tripOptions: computed(()=>Object.fromEntries(trips.value.map(t=>[t.id,t.name])) as Record<string,string>),
+    tripOptions: computed(()=>Object.fromEntries(trips.value.map(t=>[t.id,tripLabel(t)])) as Record<string,string>),
     categoryMap: computed(() => new Map(categories.value.map(item => [item.id, item]))),
     invoiceMap: computed(() => new Map(invoices.value.map(item => [item.id, item]))),
     dispose() { ++sequence; close(); clearTimeout(timer) },

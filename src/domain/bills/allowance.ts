@@ -1,4 +1,6 @@
-import type { AllowanceSettings, Bill, Claim, ClaimLine, Trip } from "../model.ts"
+import type { AllowanceSettings, Bill, Claim, ClaimLine, DayUnits } from "../model.ts"
+import { distribute } from "../money/distribute.ts"
+import { halfDays, rateKey } from "./trip-days.ts"
 import type { InvoiceGroup } from "../invoices/register.ts"
 import { addFen, assertFen, formatFen, parseYuanToFen } from "../money/money.ts"
 
@@ -11,16 +13,12 @@ export function checkSettings(raw:unknown):AllowanceSettings {
   if (typeof config?.autoIncome!=="boolean" || !Array.isArray(config.rates)) throw new Error("差补设置不完整")
   const names=new Set<string>()
   for (const rate of config.rates) {
-    if (typeof rate?.name!=="string" || !rate.name.trim() || names.has(rate.name.trim())) throw new Error("请填写不同的补贴名称")
-    names.add(rate.name.trim())
+    if (typeof rate?.name!=="string" || !rate.name.trim() || names.has(rateKey(rate.name))) throw new Error("请填写不同的补贴名称")
+    names.add(rateKey(rate.name))
     assertFen(rate.dailyFen)
     if (!rate.dailyFen) throw new Error("每日标准须大于零")
   }
   return config
-}
-
-export function tripDays(trip:Trip) {
-  return (Date.parse(trip.to)-Date.parse(trip.from))/86400000+1
 }
 
 export function parseHalfDays(input:string) {
@@ -39,8 +37,9 @@ export function lineAmount(row:ClaimLine) {
     return row.amountFen
   }
   assertFen(row.dailyFen)
-  if (!row.dailyFen || !Number.isSafeInteger(row.halfDays) || row.halfDays<1) throw new Error("请核对天数和每日标准")
-  const value=Number((BigInt(row.dailyFen)*BigInt(row.halfDays)+1n)/2n)
+  const count=halfDays(row)
+  if (!row.dailyFen || !Number.isSafeInteger(count) || count<1) throw new Error("请核对天数和每日标准")
+  const value=Number((BigInt(row.dailyFen)*BigInt(count)+1n)/2n)
   assertFen(value)
   return value
 }
@@ -89,47 +88,57 @@ export function expenseLine(b:Bill, name:string):ClaimLine {
   return {kind:"expense",name,billId:b.id,amountFen:b.amountFen,note:b.remark}
 }
 
-export function tripDefaults(trip:Trip, config:AllowanceSettings, byTrip:ReadonlyMap<string,Claim[]>, pending:ReadonlyMap<string,InvoiceGroup[]>) {
-  const claims=byTrip.get(trip.id) ?? []
-  const invoices=pending.get(trip.id) ?? []
-  const names=new Set(claims.flatMap(c=>c.lines.filter(row=>row.kind==="allowance").map(row=>row.name)))
-  const lines:ClaimLine[]=config.rates.filter(rate=>!names.has(rate.name)).map(rate=>({
-    kind:"allowance",name:rate.name,dailyFen:rate.dailyFen,halfDays:tripDays(trip)*2,note:"",
-  }))
-  return {invoices,lines}
-}
-
 export const incomePrefix="allowance-income-"
 
-/** 收入随报销单一起持久化，固定 ID 使跨月改期、撤销和同步只涉及一次写入。 */
-export function claimIncome(c:Claim): Bill | undefined {
-  if (!c.recordIncome || c.state!=="paid" || !c.allowancePaidFen) return
-  return {id:incomePrefix+c.id,claimId:c.id,date:c.paidOn,amountFen:c.allowancePaidFen,type:"income",
+export function allowanceShares(c:Claim) {
+  const sums=new Map<string,number>()
+  for (const line of c.lines) if (line.kind!=="expense") {
+    const id=line.tripId || ""
+    sums.set(id,addFen(sums.get(id) ?? 0,lineAmount(line)))
+  }
+  return distribute([...sums].map(([id,amountFen])=>({id,amountFen})),c.allowancePaidFen)
+}
+
+/** 每个行程一笔差补收入，与报销单共享生命周期，补贴尾差按整数分分配。 */
+export function claimIncomes(c:Claim):Bill[] {
+  if (!c.recordIncome || c.state!=="paid" || !c.allowancePaidFen) return []
+  return allowanceShares(c).filter(s=>s.amountFen>0).map(({id,amountFen})=>({
+    id:incomePrefix+c.id+"/"+id,claimId:c.id,date:c.paidOn,amountFen,type:"income",
     categoryId:"allowance",categorySource:"auto",invoiceId:"",remark:"差补 · "+c.name,
-    ...(c.tripId ? {tripId:c.tripId} : {})}
+    ...(id ? {tripId:id} : {}),
+  }))
 }
 
 export function checkLinks(claims:readonly Claim[], bills:readonly Bill[], trips:ReadonlySet<string>) {
   const byId=new Map<string,Bill>()
-  const eligible=new Set<string>()
+  const eligible=new Map<string,Set<string>>()
   const invalid=new Set<string>()
   for (const bill of bills) {
     if (byId.has(bill.id)) throw new Error("存在重复账单，请等待同步完成后重试")
     byId.set(bill.id,bill)
     if (bill.invoiceId) {
-      if (bill.type==="expense") eligible.add(bill.invoiceId)
-      else invalid.add(bill.invoiceId)
+      if (bill.type!=="expense") invalid.add(bill.invoiceId)
+      else {
+        const ids=eligible.get(bill.invoiceId) ?? new Set<string>()
+        if (bill.tripId) ids.add(bill.tripId)
+        eligible.set(bill.invoiceId,ids)
+      }
     }
   }
   for (const c of claims) {
-    if (c.tripId && !trips.has(c.tripId)) throw new Error("报销单的行程已移除或尚未同步")
+    const selected=new Set(c.trips.map(t=>t.id))
+    if (c.trips.some(t=>!trips.has(t.id))) throw new Error("报销单的行程已移除或尚未同步")
     if (c.invoiceIds.some(id=>invalid.has(id) || !eligible.has(id))) throw new Error("报销单发票缺少对应支出，请核对账单或等待同步完成")
+    for (const id of c.invoiceIds) for (const trip of eligible.get(id)!) {
+      if (!selected.has(trip)) throw new Error("发票涉及其他行程，请核对报销单关联的行程")
+    }
     for (const row of c.lines) {
       if (row.kind!=="expense") continue
       const bill=byId.get(row.billId)
       if (!bill || bill.type!=="expense" || bill.invoiceId || bill.needsInvoice || bill.progress?.state==="paid" || row.amountFen!==bill.amountFen) {
         throw new Error("关联的无票支出已变化，请核对原账单")
       }
+      if (bill.tripId && !selected.has(bill.tripId)) throw new Error("无票支出所属行程未关联，请核对报销单")
     }
   }
 }
@@ -139,6 +148,8 @@ export interface LineInput {
   name:string
   amount:string
   days:string
+  tripId?:string
+  dates?:DayUnits
   billId:string
   note:string
 }
@@ -146,16 +157,21 @@ export interface LineInput {
 export function parseLine(input:LineInput):ClaimLine {
   const common={name:input.name.trim(),note:input.note.trim()}
   const fen=parseYuanToFen(input.amount)
-  if (input.kind==="allowance") return {...common,kind:"allowance",dailyFen:fen,halfDays:parseHalfDays(input.days)}
-  if (input.kind==="bonus") return {...common,kind:"bonus",amountFen:fen}
+  if (input.kind==="allowance") {
+    if (input.tripId) return {...common,kind:"allowance",dailyFen:fen,tripId:input.tripId,dates:{...input.dates}}
+    return {...common,kind:"allowance",dailyFen:fen,halfDays:parseHalfDays(input.days)}
+  }
+  if (input.kind==="bonus") return {...common,kind:"bonus",amountFen:fen,...(input.tripId?{tripId:input.tripId}:{})}
   if (!input.billId) throw new Error("请选择实际支出账单")
   return {...common,kind:"expense",amountFen:fen,billId:input.billId}
 }
 
 export function lineInput(row:ClaimLine):LineInput {
   const extra=row.kind==="allowance"
-    ? {amount:formatFen(row.dailyFen),days:String(row.halfDays/2),billId:""}
-    : {amount:formatFen(row.amountFen),days:"",billId:row.kind==="expense"?row.billId:""}
+    ? {amount:formatFen(row.dailyFen),days:row.dates?"":String(row.halfDays/2),billId:"",
+       ...(row.dates ? {tripId:row.tripId,dates:{...row.dates}} : {})}
+    : {amount:formatFen(row.amountFen),days:"",billId:row.kind==="expense"?row.billId:"",
+       ...(row.kind==="bonus" && row.tripId ? {tripId:row.tripId} : {})}
   return {kind:row.kind,name:row.name,note:row.note,...extra}
 }
 
