@@ -1,8 +1,8 @@
 {
   "name": "ledger-invoice",
-  "version": "0.11.2",
+  "version": "0.12.0",
   "type": "module",
-  "description": "Bookkeeping with linked invoice records for SiYuan (https://b3log.org/siyuan)",
+  "description": "Manage personal budgets, invoices, business trips and reimbursements in separate SiYuan ledgers.",
   "author": "UCPr251",
   "license": "PolyForm-Noncommercial-1.0.0",
   "homepage": "https://github.com/UCPr251/ledger-invoice",
@@ -17,6 +17,8 @@
   "scripts": {
     "check": "tsc --noEmit",
     "test": "node --test \"test/**/*.test.ts\"",
+    "test:ui": "node test/preview/ui.ts",
+    "demo:shots": "node test/preview/ui.ts --screenshots",
     "dev": "vite build --watch",
     "demo": "vite --host 127.0.0.1 --open /test/preview/",
     "release": "node ./scripts/release.js",
@@ -37,6 +39,7 @@
     "@vitejs/plugin-vue": "^6.0.10",
     "@vue/typescript-plugin": "3.3.13",
     "@xmldom/xmldom": "^0.9.12",
+    "playwright-core": "^1.66.1",
     "rollup-plugin-livereload": "^2.0.5",
     "sass-embedded": "^1.108.1",
     "siyuan": "^1.2.9",

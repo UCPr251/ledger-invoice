@@ -2,7 +2,7 @@
   "name": "ledger-invoice",
   "author": "UCPr251",
   "url": "https://github.com/UCPr251/ledger-invoice",
-  "version": "0.11.2",
+  "version": "0.12.0",
   "minAppVersion": "3.9.1",
   "disabledInPublish": true,
   "backends": [
@@ -17,9 +17,9 @@
     "zh-CN": "账票本"
   },
   "description": {
-    "default": "Bookkeeping with linked invoice records for SiYuan",
-    "en": "Bookkeeping with linked invoice records for SiYuan",
-    "zh-CN": "独立管理工作和生活账本，记收支、挂发票、跟踪差旅报销，按账单日期合并或打包导出。"
+    "default": "Manage personal budgets, invoices, business trips and reimbursements in separate SiYuan ledgers.",
+    "en": "Manage personal budgets, invoices, business trips and reimbursements in separate SiYuan ledgers.",
+    "zh-CN": "分账本记收支和预算，批量识别发票，按行程核算差补、跟踪报销，整单导出 PDF 或 ZIP。"
   },
   "readme": {
     "default": "README.md",
@@ -35,8 +35,13 @@
     "ledger",
     "invoice",
     "bookkeeping",
+    "travel",
+    "reimbursement",
     "账票本",
     "记账",
-    "发票"
+    "发票",
+    "预算",
+    "差旅",
+    "报销"
   ]
 }

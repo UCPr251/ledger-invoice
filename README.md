@@ -6,40 +6,58 @@ Record income and expenses, attach invoices, and track business travel reimburse
 
 ![Monthly overview](./preview.png)
 
-## Installation
+Mobile views with sample data · [Overview](./asset/mobile.png) · [Invoices](./asset/invoices.png) · [Trips](./asset/trips.png) · [Reimbursement details in dark mode](./asset/claims.png)
 
-Extract the contents of `package.zip` directly into `data/plugins/ledger-invoice/` in your SiYuan workspace. Reload SiYuan and enable the plugin. Open the wallet icon in the Windows toolbar or Android sidebar.
+## Getting started
 
-## Using the ledger
+Extract the contents of `package.zip` directly into `data/plugins/ledger-invoice/` in your SiYuan workspace. Reload SiYuan and enable the plugin. Open the wallet icon in the Windows toolbar or Android sidebar. Keep `pdf.worker.min.mjs` alongside `index.js`, `index.css` and `plugin.json`.
 
 Select the book name in the upper left to create, switch, rename or delete books. Deleting a book requires confirmation and removes its files. At least one book must remain. Each new book has separate bills, invoices, reimbursement status, categories, custom icons, rules, budget and preferences. Each device remembers its own selection. Backup and restore apply only to the current book.
 
+Under **管理 → 功能** each book starts with invoices, reimbursement requests, missing invoice matching, trips and similar entry reminders enabled. For a personal book, switch off invoices and trips. Existing data is preserved. Turning off invoices also disables requests, matching and recognition settings. You can still attach multiple supporting documents to an entry. A bill can link one invoice in addition to these files.
+
+## Recording expenses
+
 - **记一笔** opens a blank expense for today. Edit an existing entry to change its details, attach an invoice later, replace it or remove it. Adding a PDF to a new entry fills only fields you have not edited. Replacing an attachment on a saved bill preserves its details.
-- **挂票记账** reads a text-based PDF locally and suggests a date, tax-inclusive total or railway fare, and category. It prefers payment or trip dates by default. Choose the issue date under **管理 → 识别规则** or switch dates for one entry. Railway tickets also fill in the departure and arrival stations. Split a shared invoice into individual trips when needed. PNG and JPEG attachments require manual entry.
-- A matching file or invoice number shows the existing bills and requires confirmation before reuse. Similar dates and amounts are advisory. Switching off similarity warnings keeps invoice checks active. In batch review, filter by **重复发票** or **相似账单**. Filters leave selections intact. Use **取消勾选重复票** to skip existing invoices and keep only the first selected copy of each new invoice.
+- **挂票记账** reads a text-based PDF locally and suggests a date, tax-inclusive total or railway fare, and category. It prefers payment or trip dates by default. Choose the issue date under **管理 → 识别规则** or switch dates for one entry. Taxi rides and train tickets can populate the route in the note. Split a shared invoice into individual trips when needed. Scans, PNG and JPEG files require manual entry.
 - When exactly one trip covers the bill date, select **填入** next to **所属行程** to link it. Changing the date updates the suggestion and keeps your selection. Both departure and return days count. Open trips match through today. You can also choose a trip manually for each split line.
-- Select multiple PDFs at once to review the date, amount, category, note and reimbursement status for each entry. Existing invoices and duplicates within the batch start unchecked. Use **按日期填入** to fill unique matches on checked new entries that still have no trip. The **统一指定行程** selector assigns one trip to all checked new entries. Linking to an existing bill preserves its original trip. Confirm to save selected entries to the current book.
-- **本月** shows the selected month, spending against a single recurring monthly budget, a category breakdown and daily trends. Switch reporting modes beside the month selector. Click the budget bar to set, edit or clear the budget. **账单** supports search, custom date ranges, category subtrees, income or expense filters and invoice status. Sort by date or amount and explore trends and category shares across all filtered entries.
-- **发票** filters by bill dates and reimbursement status. Matching invoices are selected by default. Review the selection to export a merged PDF, download a ZIP of originals or change the reimbursement status in bulk. Exporting leaves the status unchanged.
-- **管理** includes the category tree, SVG library, matching rules, a rule tester and complete backup and restore. Matching tries global rules first, followed by category patterns and category names.
+- For an expense awaiting an invoice, select **标记为待补票**. Click **待补票** in the invoice heading or on a trip card to find it. Alternatively, choose **补到此笔** when importing to keep the existing amount, date, trip and attachments.
+- For an expense eligible for reimbursement without an invoice, select **这笔无票支出需要报销**. Leave it unchecked for personal expenses. Enter per diems and flat allowances directly on the request.
 
-New expense invoices start in draft. An unreceipted expense is personal by default. Check **这笔无票支出需要报销** when it needs reimbursement. Independent expenses and invoices track draft, submitted, returned and paid states. Entries sharing an invoice share its progress. Once included in a request, progress is controlled by that request until unlinked.
+### Reviewing invoices
 
-## Reporting
+Select multiple PDFs at once to review the date, amount, category, note and reimbursement status for each entry. Existing invoices and duplicates within the batch start unchecked. Use **按日期填入** to fill unique matches on checked new entries that still have no trip. The **统一指定行程** selector assigns one trip to all checked new entries. Linking to an existing bill preserves its original trip. Confirm to save selected entries to the current book.
 
-Choose **实际收支** (default) or **个人收支** for each book. The former records expenses on payment dates and reimbursements on settlement dates. The latter subtracts recovered amounts from the original expenses and excludes reimbursements from income. Budgets use personal spending in both modes. Actual allowances follow the request's income setting. For partial settlements confirm the allowance first, then accept proportional allocation to the cent or adjust amounts per bill. All original expenses remain accessible.
+A matching file or invoice number shows the existing bills and requires confirmation before reuse. Similar dates and amounts are advisory. Switching off similarity warnings keeps invoice checks active. In batch review, filter by **重复发票** or **相似账单**. Filters leave selections intact. Use **取消勾选重复票** to skip existing invoices and keep only the first selected copy of each new invoice. A same-day match on amount and direction triggers a similarity warning. For adjacent dates the category must also match. Batch filters change which rows you see. Saving includes every checked row.
 
-## Optional features
+The **发票** and **待补票** headings share the bill date and trip filters. Each remembers its own search. The pending count follows the period and trip. Invoices are selected by default when filtering. A split invoice contributes only the matching bills to totals. PDF and ZIP exports include the full original once. Images use one page each in merged PDFs. Removing the last link to an invoice deletes its original file.
 
-Use **管理 → 功能** to configure each book. All five features start enabled in new books. Turn invoices off for everyday use. Existing data stays in the book. Each entry may link one invoice and multiple separate attachments.
+**管理** includes the category tree, an SVG library and a rule tester. You can select any level of the tree. Recognition checks enabled global rules first, then category patterns, then category names. If no match is found, the category stays blank. Review the suggested amounts and dates before saving.
 
-Trips group expenses across months and link to filtered bills and exports. Match an imported PDF to an existing expense with **补到此笔** to keep the recorded amount, date and attachments. Requests track submission, returns and settlement with differences between requested and received amounts. The progress of each linked expense follows its request. Click a trend bar to filter dates or a ring segment to filter a category.
+## Reporting and budgets
 
-### Reimbursement requests
+With invoices enabled, the upper-right controls on **本月** (month), **账单** (bills) and **行程** (trips) share a per-book setting with **管理 → 功能**. Tap the information icon on narrow screens for a reminder.
 
-Enable **报销单** to show a dedicated tab. Creating a request from a trip opens its detail view. Review expense categories, day-by-day routes, allowance calculations, the requested total in Chinese uppercase numerals and any settlement difference. **复制填报数据** copies a tab-separated summary with dated expenses.
+| Mode | Expenses | Income |
+| --- | --- | --- |
+| 实际收支 (default) | Full expense on the bill date | Reimbursement on the settlement date |
+| 个人收支 | Original expense less recovered amounts | Excludes reimbursements |
 
-Use **导出发票** on a request to merge its invoices into a PDF or save all originals as a ZIP. Invoice filters have no effect on the export. Each invoice may belong to one request. Click a linked request on a trip or invoice to view it. Open a request from the bill editor without losing your draft. Select invoices and click **建报销单** to start a request. Click the trip name in the request to view the trip. Reverse settlement before deleting a request or removing expenses.
+Ordinary income counts in both modes. The request controls whether to include received allowances. For a partial settlement, confirm the allowance first. The remainder is allocated proportionally to the nearest fen, with optional adjustments per bill. All original expenses remain accessible.
+
+- Click the monthly budget bar to set, change or clear a recurring spending limit. The budget always uses personal spending. The monthly advances card groups original expenses by progress. **全部未到账** spans all months.
+- Click a trend bar to filter dates. Click a ring segment or activate a legend button to see bills for that exact category. Choosing a category from the monthly view retains the selected month.
+- On the bills page search notes, category names, invoice numbers and filenames. Filter by period, direction, category subtree, trip, invoice presence and reimbursement progress. Sort by date or amount. Charts cover all filtered results. Bills and invoices offer all-time, current-month, previous-month and custom dates. Use **重置筛选** to clear filters.
+
+## Travel and reimbursements
+
+Independent invoices and eligible expenses without receipts use four stages, **待提交** (draft), **已提交** (submitted), **已退回** (returned) and **已到账** (paid). Expense invoices start in draft. **不报销** excludes an invoice from reimbursement. Change individual progress or select multiple invoices under **发票 → 改进度**. Batch settlement assumes full payment.
+
+Each invoice or expense without a receipt can belong to one request. Shared invoices carry one status across all split entries. While linked, progress follows the request. Unlinking restores the independent status. Save a submitted or paid request as draft or returned before editing costs. Reverse payment before deleting a paid request.
+
+Create a request from **行程**, select eligible invoices under **发票 → 建报销单**, or start in **报销单**. Saving opens the request. Review expense categories, day-by-day routes, allowance calculations, the requested total in Chinese uppercase numerals and any settlement difference. **复制填报数据** copies a tab-separated summary with dated expenses.
+
+Use **导出发票** on a request to merge its invoices into a PDF or save all originals as a ZIP. Invoice filters have no effect on the export. Click a linked request on a trip or invoice to view it. Open a request from the bill editor without losing your draft. Click the trip name in the request to view the trip. Exporting leaves progress unchanged.
 
 ### Trips without a known return date
 
@@ -61,18 +79,29 @@ Use **结束行程** on the trip card to record the actual return date. You can 
 
 ### Travel allowances
 
-Choose **生成报销单** on a trip to include eligible invoices, marked expenses without receipts and daily allowances. Requests may also contain only allowances or other expenses without receipts. Select existing expenses or add a bill directly in the request. Daily and flat allowances do not create expenses. Set one or more daily rates under **管理 → 功能 → 设置差补**. The default is CNY 80 per day, including both travel dates. Use **调整日期** to split transfer days, exclude time off or choose a date range. Each book permits a maximum of one day per calendar date and allowance name across all requests, including drafts. Gaps between trips are excluded. Unscheduled allowances on requests without trips use a manual day count.
+Choose **生成报销单** on a trip to include eligible invoices, marked expenses without receipts and daily allowances. Requests may also contain only allowances or other expenses without receipts. Select existing expenses or add a bill directly in the request. A newly saved expense remains in the ledger even if you cancel the request. Daily and flat allowances do not create expenses. Set one or more daily rates under **管理 → 功能 → 设置差补**. The default is CNY 80 per day, including both travel dates. Use **调整日期** to split transfer days, exclude time off or choose a date range. Each book permits a maximum of one day per calendar date and allowance name across all requests, including drafts. Gaps between trips are excluded. Unscheduled allowances on requests without trips use a manual day count.
 
 When a daily rate changes during a trip, use **调整日期 → 批量调整 → 仅计这段** to end the original segment. Choose **＋差旅补贴** to add a separate segment at the new rate. The calendar offers the remaining dates and preserves other segments. If the only ongoing trip has the latest cutoff, **延长并新增** can extend its period when you select a later end date. The next request starts the day after the new cutoff.
 
 By default each settlement records the actual allowance as separate income for each trip. Confirm the allowance separately if the amounts differ. A trip with manually recorded allowance income starts with this option unchecked. Open the income entry to update the original request. Reversing settlement removes the automatic income entry and preserves manual entries. Each book has its own preference. Changing it leaves prior settlements intact.
 
-## Storage
+## Backup, sync and upgrades
 
-Upgrading from versions 0.8.0 through 0.11.1 to 0.11.2 requires no data conversion. Existing requests without an explicit period reserve their costs and allowances without setting a cutoff. Update all devices before editing multiple segments of the same allowance on one trip.
+**管理 → 数据 → 导出备份 ZIP** backs up the current book, including invoices, other attachments, preferences and data from disabled features. Back up each book individually. A ZIP of invoice originals cannot restore a book.
 
-Version 0.8.0 changes the catalog, trip, reimbursement and backup formats. Older storage and backups require separate conversion. The plugin stores each book under `data/storage/petal/ledger-invoice/books/<id>/`. Keep a copy of your old plugin and data before upgrading. The plugin does not migrate previous directories automatically. The synced `books.json` catalog contains book names and IDs. Amounts use integer fen. Let workspace sync finish before switching devices. Removing the last link to an invoice also removes its original file. Back up your ledger before confirming a full restore, which replaces the current book.
+Select **选择备份** to validate the archive. Verify the target name before clicking **确认整库恢复**. This replaces the current book and deletes data absent from the backup. Other books stay intact. To inspect a backup safely, restore it into a new empty book.
+
+The synced catalog `books.json` stores book names and IDs under `data/storage/petal/ledger-invoice/`. Each book has its own `books/<id>/` directory. Bills are stored by month, amounts use integer fen, and original files are stored separately. Wait for sync to finish before switching devices. Use **管理 → 刷新数据** for a manual refresh.
+
+Upgrading from versions 0.8.0 through 0.11.2 to 0.12.0 requires no data conversion. Existing requests without an explicit period reserve their costs and allowances without setting a cutoff. Update all devices before editing multiple segments of the same allowance on one trip. Data and backups from before 0.8.0 need separate conversion. Keep copies of your old plugin and data before upgrading.
 
 ## Development
 
-Use Node.js 24 or later and the pnpm version in `package.json`. Run `pnpm install`, then `pnpm demo` for an isolated in-memory preview. Run `pnpm check`, `pnpm test` and `pnpm build` to validate and package the plugin. Watch mode (`pnpm dev`) targets the workspace specified by `VITE_SIYUAN_WORKSPACE_PATH` in `.env`, or the local `dev/` directory when unset.
+Use Node.js 24 or later and the pnpm version specified in `package.json`. See the [changelog](./CHANGELOG.md) and [license](./LICENSE).
+
+- Install dependencies with `pnpm install --frozen-lockfile`.
+- Run `pnpm demo` to open an isolated preview at `/test/preview/`. Refresh to reset the sample books and PDFs. Use `?empty` for a new book or `?mobile&dark` with a phone-sized viewport to check dark mode.
+- Run `pnpm check`, `pnpm test` and `pnpm build` for TypeScript checks, tests and packaging. Production builds write to `dist/` and `package.zip`.
+- `pnpm test:ui` checks all six pages with local Chrome in five desktop and phone configurations. `pnpm demo:shots` updates the five screenshots after those checks pass. Set `CHROME_CHANNEL` to `msedge` to use Edge. Both commands run with in-memory data.
+- Watch mode (`pnpm dev`) writes to `dev/` unless `VITE_SIYUAN_WORKSPACE_PATH` in `.env` points to a SiYuan workspace. In that case it writes directly to that workspace's plugin folder.
+- The `pnpm release` scripts change versions, commit and push the branch and tag. Use `pnpm build` for local packages.

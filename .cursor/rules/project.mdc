@@ -7,18 +7,16 @@ alwaysApply: true
 
 ## 项目简介
 
-- 思源笔记（SiYuan）插件：记账并关联记录发票；包名 `ledger-invoice`，展示名「账票本」
-- 技术栈：TypeScript + Vue 3 + Vite；依赖 `siyuan` 插件 API；包管理器 pnpm；Node `>=24`
-- 入口：`src/index.ts` 继承 `Plugin`，`onload` / `onunload` 委托 `src/main.ts`
-- 构建：`pnpm dev` 监听并输出到工作区 `data/plugins/ledger-invoice`；`pnpm build` 产出 `package.zip`
-- 清单与集市元数据以 `plugin.json` 为准；`disabledInPublish: true`，当前不做发布服务数据公开
-- 状态：早期开发中，架构与约定仍会调整
+- 思源笔记 3.9.1 及以上版本的多账本记账、发票、行程和报销插件，包名 `ledger-invoice`，展示名「账票本」
+- 使用 TypeScript、Vue 3、Vite、思源插件 API、Node.js 24 及以上版本，pnpm 版本见 `package.json`
+- `src/index.ts` 继承 `Plugin`，委托 `src/main.ts` 注册桌面页签或移动端停靠栏。在 `onDataChanged` 合并刷新通知，卸载时清理挂载和定时器
+- `pnpm demo` 只使用内存演示数据。`pnpm dev` 默认输出到 `dev/`，设置 `VITE_SIYUAN_WORKSPACE_PATH` 才写入指定工作空间的插件目录。`pnpm build` 输出 `dist/` 和 `package.zip`
+- 清单与集市元数据以 `plugin.json` 为准，版本与 `package.json` 一致。`disabledInPublish: true`，发布服务不展示账本
 
 ## 参考资料
 
-- 思源 App 源仓库：`../siyuan`
-- 优先查 `docs/`（如 `API.zh-CN.md`、`WORKSPACE.zh-CN.md`、`PLUGIN-PUBLISH.zh-CN.md`、`SY-FORMAT.zh-CN.md`）
-- 非必要不直接读思源源码；体量过大，仅在文档不足且必须核对行为时再定点查阅
+- 使用说明见 `README.zh-CN.md` 和 `README.md`，版本记录见 `CHANGELOG.md`
+- 思源 App 源仓库位于 `../siyuan`。优先查其 `docs/` 下的 `API.zh-CN.md`、`WORKSPACE.zh-CN.md`、`PLUGIN-PUBLISH.zh-CN.md`、`SY-FORMAT.zh-CN.md`。仅在文档不足且必须核对行为时定点查阅源码
 
 ## 项目约束
 
@@ -27,21 +25,23 @@ alwaysApply: true
 - 代码注释不写句尾句号
 - 默认不导出。类型、常量、函数只有已经有其他文件要 `import` 时才 `export`
 - 只在一处使用、就地就能看懂的几行逻辑留在调用处，少抽短函数。同一段短逻辑出现第三次才允许抽函数
-- `class` 体：最后一个成员与结束 `}` 之间必须空一行，DTO 除外
+- `class` 体的最后一个成员与结束 `}` 之间必须空一行，DTO 除外
 - 测试放在仓库根目录 `test/`，不要放进 `src`，用相对路径带 `.ts` 后缀引用被测模块，这样 `node --test` 能直接加载
-- 界面按 Vue 习惯分目录：页面在 `src/views`，可复用组件在 `src/components`，编排在 `src/services`，挂载在 `src/app`。领域按职责放在 `src/domain` 下的 `money`、`bills`、`categories`、`icons`、`invoices`。读入补默认值放在 `src/storage/normalize.ts`
+- 界面按 Vue 习惯分目录。页面在 `src/views`，可复用组件在 `src/components`，编排在 `src/services`，挂载在 `src/app`。领域按职责放在 `src/domain` 下的 `money`、`bills`、`categories`、`icons`、`invoices`。读入补默认值放在 `src/storage/normalize.ts`
 
 ## 金额、存储与查询
 
 - 金额用整数分。解析、相加、展示都在 `src/domain/money/money.ts`，不用浮点把元换成分
-- 数据在 `data/storage/petal/ledger-invoice/` 拆文件：`settings.json`、`categories.json`、`icons.json`、`rules.json`、`bills/index.json`、`bills/YYYY-MM.json`、`invoices/index.json`、`invoices/<id>.json`、`files/<id>.<ext>`。月份与发票只通过索引读写，不扫描目录
-- 发票二进制经 `/api/file/putFile` 写到插件 petal 目录，`saveData` 只存 JSON
-- 界面只能经 `searchBills` 与 `summarize` 查询。按时间段先取覆盖到的月份，再交给这两个纯函数
+- `data/storage/petal/ledger-invoice/books.json` 记录账本 ID 和名称。每个账本使用独立的 `books/<id>/`，选中的账本记在本机，功能开关、预算、差补和统计口径随账本同步
+- 每本的根目录有 `settings.json`、`categories.json`、`icons.json`、`rules.json`、`trips.json`。普通账单按月存入 `bills/YYYY-MM.json`，发票正文存入 `invoices/<id>.json`，两个目录分别经 `index.json` 访问
+- JSON 经 `saveData` 保存。发票原件 `files/` 和普通附件 `attachments/` 经 `/api/file/putFile` 写入。整库备份和恢复只操作选中账本，先校验引用与文件完整性
+- 发票索引保存独立进度和报销单，无票支出的独立进度随账单保存。每张票或无票支出至多关联一单，关联后统一跟随报销单。差补按账本、名称和自然日去重
+- 在全账本范围计算回款分摊和关联索引，回款和补贴收入按到账日派生。用 `searchBills` 筛选、`metricFen` 或 `metricBills` 计算统计金额、`summarize` 汇总。预算始终按个人支出计算
+- 本月、账单和行程共用 `BasisSwitch`，账单和发票共用 `RecordFilters`。按账本容器宽度适配布局，用 `pnpm test:ui` 核对浅色、深色与窄屏效果。`pnpm demo:shots` 可从内存账本更新文档截图
 
 ## 匹配与图标
 
-- 抽出的全文只匹配一次，顺序固定：启用的全局规则按 `sort` 升序；然后非空的类别 `matchPattern`，深度大的先试，同一深度按先父后子的前序（同一父节点按 `sort` 再按名称）；然后类别名做大小写不敏感的包含匹配，顺序与上一步相同。都不中则类别留空。非法正则跳过，不抛错
-- 内置图标名固定且不可改删：`meal` `travel` `home` `daily` `income` `bill` `invoice` `other`。自定义名在内置与自定义之间唯一，与内置同名的保存被拒绝
-- 保存自定义 SVG 前用 `DOMParser` 遍历清洗，只留 `svg` `path` `circle` `rect` `line` `polyline` `polygon` `g` `title`，去掉脚本、`on*`、`href` / `xlink:href`、`foreignObject`，以及值里含 `url(`、`javascript:` 或 `expression(` 的 `style`。清洗后没有 `viewBox` 则拒绝写入
-- 类别 `icon` 可以是空字符串、一个字素（一个 emoji 算一个）或已有图标名。删除自定义图标不改类别字段，界面对找不到的名称显示缺省图标并标出缺失
-- 重命名自定义图标时，把类别里引用旧名的 `icon` 改成新名
+- 先按 `sort` 升序尝试启用的全局规则，再试类别正则。收费项目优先确定分支，结合全文细分，深节点优先，同深度按树的显示顺序。最后按类别名做不区分大小写的包含匹配。非法正则跳过，都未命中时保持未分类
+- 内置图标以 `src/domain/icons/builtin-icons.ts` 的 `builtinIconList` 为准，内置只读。自定义名在内置与自定义之间唯一
+- 通过 `src/domain/icons/svg.ts` 的 `sanitizeSvg` 清洗 SVG，仅保留允许的图形标签并检查 `viewBox`
+- 类别 `icon` 支持空字符串、一个 emoji 或已有图标名。重命名自定义图标时同步更改类别引用，有类别引用时禁止删除

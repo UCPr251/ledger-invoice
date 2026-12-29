@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.12.0
+
+- Switch between cash and personal totals in the same place on the month, bills and trips pages. The budget continues to use personal spending.
+- Open the matching bills from a trend bar, category ring or keyboard-accessible legend. Inspect income and expense categories in both charts.
+- Switch between invoices and missing receipts in the heading. Keep separate searches and open missing receipts directly from a trip.
+- Share date shortcuts and filters across bills and invoices. Clear only invalid filters when another device disables a feature or removes a trip or category.
+- Improve narrow layouts, progress labels, empty states and chart scales. Add repeatable browser checks and screenshot generation.
+- Refresh the English and Chinese guides, screenshots and in-memory demo. Run PDF parsing tests with generated documents on every machine.
+- Simplify the build, enforce unused-code checks and run type checks and tests before release. The ledger and backup formats are unchanged.
+
 ## v0.11.2
 
 - Keep the trip picker and its list in place when selecting, deselecting or clearing trips.
