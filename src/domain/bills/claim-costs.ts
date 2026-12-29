@@ -3,7 +3,7 @@ import type {Bill,Claim,ClaimTrip,Trip} from "../model.ts"
 import type {InvoiceGroup} from "../invoices/register.ts"
 import {addFen} from "../money/money.ts"
 
-export interface PendingCosts {
+interface PendingCosts {
   invoices:ReadonlyMap<string,InvoiceGroup[]>
   expenses:ReadonlyMap<string,Bill[]>
 }

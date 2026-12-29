@@ -15,7 +15,7 @@ import BatchSheet from "@/components/BatchSheet.vue"
 import BillSheet from "@/components/BillSheet.vue"
 import Glyph from "@/components/Glyph.vue"
 
-const props = defineProps<{ mobile: boolean, repo: LedgerRepository, bookName: string, saveFile?: SaveFile }>()
+const props = defineProps<{ repo: LedgerRepository, bookName: string, saveFile?: SaveFile }>()
 const emit = defineEmits<{books: []}>()
 const l = createLedger(props.repo, () => props.bookName, props.saveFile)
 provide(ledgerKey, l)
@@ -37,7 +37,7 @@ defineExpose({
 })
 </script>
 <template>
-  <div class="ledger" :class="{ 'is-mobile': mobile }">
+  <div class="ledger">
     <header class="appbar">
       <button class="brand" :aria-label="'切换账本，当前为'+bookName" :title="bookName" aria-haspopup="dialog"
         :disabled="l.importing || !!l.editor || !!l.batchFiles || !!l.claimEditor" @click="emit('books')">

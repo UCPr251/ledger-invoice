@@ -1,10 +1,10 @@
 import type {
   Bill,
+  BillType,
   Category,
   InvoiceMeta,
 } from "../model.ts"
 import { addFen } from "../money/money.ts"
-import type { BillType } from "../model.ts"
 
 export interface BillQuery {
   text?: string
@@ -71,16 +71,16 @@ export function searchBills(
 }
 
 /**
- * 与 searchBills 使用同一组条件
- * 类别合计只计账单自己的 categoryId，子孙金额不滚入父节点；相加走整数分
+ * 页面传入已筛选的明细时直接汇总，仓库查询可另传筛选条件
+ * 类别合计只计账单自身，避免在父节点重复统计子类
  */
 export function summarize(
   bills: readonly Bill[],
-  categories: readonly Category[],
-  invoices: readonly Pick<InvoiceMeta, "id" | "invoiceNumber" | "fileName">[],
-  query: BillQuery,
+  categories: readonly Category[] = [],
+  invoices: readonly Pick<InvoiceMeta, "id" | "invoiceNumber" | "fileName">[] = [],
+  query?: BillQuery,
 ): BillSummary {
-  const matched = searchBills(bills, categories, invoices, query)
+  const matched = query ? searchBills(bills, categories, invoices, query) : bills
   let expenseFen = 0
   let incomeFen = 0
   const byCategory = new Map<string, CategorySummary>()

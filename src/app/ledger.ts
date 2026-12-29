@@ -9,7 +9,7 @@ import { allowanceUsage, tripLabel } from "@/domain/bills/trip-days.ts"
 import { indexClaimBills } from "@/domain/bills/workflow.ts"
 import { checkLinks, defaultAllowance, pendingByTrip, pendingExpenses } from "@/domain/bills/allowance.ts"
 import { computed, inject, markRaw, reactive, ref, shallowRef, type InjectionKey } from "vue"
-import { currentMonthKey, monthRange } from "@/domain/bills/dates.ts"
+import { monthRange } from "@/domain/bills/dates.ts"
 import { defaults, type Features, type Trip, type Claim, type ClaimTrip } from "@/domain/model.ts"
 import type { Bill, Category, CustomIcon, Rule, InvoiceDatePreference } from "@/domain/model.ts"
 import type { InvoiceIndexRow } from "@/storage/normalize.ts"
@@ -18,7 +18,7 @@ import { invoiceGroups, newest, type Status } from "@/domain/invoices/register.t
 import { formatFen } from "@/domain/money/money.ts"
 import { dropPendingInvoice, importInvoiceFile, type ImportInvoiceResult } from "@/services/invoice-flow.ts"
 
-export type Page = "month" | "bills" | "invoices" | "trips" | "claims" | "manage"
+type Page = "month" | "bills" | "invoices" | "trips" | "claims" | "manage"
 export type SaveFile = (bytes: Uint8Array, name: string, mime: string) => Promise<void>
 
 export function money(fen: number) {
@@ -32,7 +32,7 @@ export function message(e: unknown) {
 export function createLedger(repo: LedgerRepository, bookName: () => string, saveFile?: SaveFile) {
   const page = ref<Page>("month")
   const today = useLocalDay()
-  const month = ref(currentMonthKey())
+  const month = ref(today.value.slice(0, 7))
   const period = ref({ from: "", to: "" })
   const features = shallowRef<Features>({...defaults})
   const allowance=shallowRef(defaultAllowance())

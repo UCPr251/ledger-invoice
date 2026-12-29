@@ -12,7 +12,7 @@ import type {
 } from "../domain/model.ts"
 import { InvoiceMatches } from "../domain/invoices/duplicates.ts"
 import { assertFen } from "../domain/money/money.ts"
-import { fileExt } from "../domain/invoices/invoice-export.ts"
+import { fileExt } from "../domain/invoices/file-ext.ts"
 import {
   normalizeBills,
   normalizeCategories,

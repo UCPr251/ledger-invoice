@@ -1,5 +1,4 @@
-import { openTab, saveExportFile, type Plugin } from "siyuan"
-import { detectEnv } from "@/env"
+import { getFrontend, openTab, saveExportFile, type Plugin } from "siyuan"
 import { BookLibrary } from "@/storage/books.ts"
 import { putBytes, SiyuanStorage } from "@/storage/siyuan.ts"
 import { mountLedger, refreshLedger, unmountAll, unmountLedger } from "@/app/mount.ts"
@@ -9,28 +8,12 @@ const DOCK_ID = "main"
 const TOP_BAR_ID = "open"
 const MARK = "iconLedgerInvoiceBook"
 
-let plugin: Plugin | null = null
-
-export function bindPlugin(instance: Plugin) {
-  plugin = instance
-}
-
-export function unbindPlugin() {
-  plugin = null
-}
-
-export function getPlugin(): Plugin {
-  if (!plugin) throw new Error("ledger-invoice: plugin is not initialized")
-  return plugin
-}
-
 /** 页签和停靠栏在同步段注册，不能放到 await 后面 */
 export function init(bound: Plugin) {
-  bindPlugin(bound)
   bound.addIcons(`<symbol id="${MARK}" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" d="M4 6a3 3 0 0 1 3-3h11v5H6a2 2 0 0 1-2-2Zm0 0v12a3 3 0 0 0 3 3h13V8h-2m2 5h-5v4h5"/></symbol>`)
   const library = new BookLibrary(new SiyuanStorage(bound))
-  const mobile = detectEnv().isMobile
-  if (mobile) {
+  const frontend = getFrontend()
+  if (frontend === "mobile" || frontend === "browser-mobile") {
     bound.addDock({
       id: DOCK_ID,
       type: TAB_TYPE,
@@ -58,7 +41,7 @@ export function init(bound: Plugin) {
   bound.addTab({
     type: TAB_TYPE,
     init() {
-      mountLedger(this.element, { mobile, library })
+      mountLedger(this.element, { mobile: false, library })
     },
     destroy() {
       unmountLedger(this.element)
@@ -90,9 +73,7 @@ async function exportMobile(bytes: Uint8Array, name: string) {
   if (result?.status === "canceled") throw new Error("已取消保存")
 }
 
-export function destroy() {
-  if (!plugin) return
-  const current = plugin
+export function destroy(current: Plugin) {
   closeOpenedTabs(current)
   try {
     current.removeDock(DOCK_ID)
@@ -105,7 +86,6 @@ export function destroy() {
     // 顶栏可能还没挂上
   }
   unmountAll()
-  unbindPlugin()
 }
 
 function closeOpenedTabs(current: Plugin) {

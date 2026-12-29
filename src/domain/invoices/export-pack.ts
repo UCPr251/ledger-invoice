@@ -1,20 +1,20 @@
 import { strFromU8, unzipSync, zipSync } from "fflate"
 import { PDFDocument } from "pdf-lib"
 import type { InvoiceMeta } from "../model.ts"
-import { fileExt } from "./invoice-export.ts"
+import { fileExt } from "./file-ext.ts"
 
-export interface PackedInvoice {
+interface PackedInvoice {
   meta: Pick<InvoiceMeta, "id" | "fileName" | "mime">
   bytes: Uint8Array
 }
 
-export interface MergeResult {
+interface MergeResult {
   pdf: Uint8Array | null
   skipped: string[]
 }
 
 /** 复制 PDF 页，图片各成一页；失败项记入 skipped */
-export async function mergeInvoicesToPdf(items: readonly PackedInvoice[]): Promise<MergeResult> {
+async function mergeInvoicesToPdf(items: readonly PackedInvoice[]): Promise<MergeResult> {
   const merged = await PDFDocument.create()
   const skipped: string[] = []
   for (const item of items) {

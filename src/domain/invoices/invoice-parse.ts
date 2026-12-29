@@ -7,7 +7,7 @@ export interface InvoiceActivity {
   lastDate?: string
 }
 
-export interface ParsedInvoice {
+interface ParsedInvoice {
   invoiceNumber: string
   issueDate: string
   totalFen: number | null
@@ -16,7 +16,7 @@ export interface ParsedInvoice {
   multiple?: boolean
 }
 
-export interface InvoiceSplitLine {
+interface InvoiceSplitLine {
   date: string
   remark: string
   amountFen: number | null

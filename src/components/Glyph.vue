@@ -22,7 +22,6 @@ const paths = {
   trash: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
   file: "M5 3h9l5 5v13H5zM14 3v6h5m-10 4h6m-6 4h4",
   link: "M9 14l6-6m-4 0 3-3a4 4 0 1 1 6 6l-3 3m-4 2-3 3a4 4 0 1 1-6-6l3-3",
-  filter: "M3 5h18l-7 8v6l-4 2v-8z",
 }
 defineProps<{ name: keyof typeof paths }>()
 </script>

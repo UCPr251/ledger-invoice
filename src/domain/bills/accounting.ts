@@ -64,12 +64,17 @@ export function accounting(bills:readonly Bill[], invoices:readonly {id:string,p
 
 export type Finance=ReturnType<typeof accounting>
 
+/** 行程卡片要保留原账单笔数，金额与月度、账单图表使用同一口径 */
+export function metricFen(bill: Bill, recovered: ReadonlyMap<string, number>, basis: Basis) {
+  if (basis === "cash") return bill.amountFen
+  return bill.refundOf ? 0 : bill.amountFen - (recovered.get(bill.id) ?? 0)
+}
+
 export function metricBills(bills:readonly Bill[], recovered:ReadonlyMap<string,number>, basis:Basis):Bill[] {
   if (basis==="cash") return [...bills]
   const result:Bill[]=[]
   for (const b of bills) {
-    if (b.refundOf) continue
-    const amountFen=b.amountFen-(recovered.get(b.id) ?? 0)
+    const amountFen = metricFen(b, recovered, basis)
     if (amountFen) result.push(amountFen===b.amountFen ? b : {...b,amountFen})
   }
   return result

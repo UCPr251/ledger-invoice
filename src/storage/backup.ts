@@ -3,7 +3,7 @@ import type { Bill } from "../domain/model.ts"
 import { checkLinks } from "../domain/bills/allowance.ts"
 import { tripsFrom, claimsFrom, attachmentPath } from "../domain/bills/workflow.ts"
 import type { BackupEntry } from "../domain/invoices/export-pack.ts"
-import { fileExt } from "../domain/invoices/invoice-export.ts"
+import { fileExt } from "../domain/invoices/file-ext.ts"
 import { assertRelativeStoragePath } from "./paths.ts"
 import {
   normalizeBills, normalizeCategories, normalizeIcons, normalizeInvoice, normalizeInvoiceIndex,

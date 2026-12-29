@@ -40,7 +40,7 @@ function sectionOf(id:string,categories:ReadonlyMap<string,Category>) {
   return leaf
 }
 
-export interface TripTotal {
+interface TripTotal {
   id:string
   trip?:ClaimTrip
   invoiceFen:number

@@ -19,7 +19,6 @@ export function mountLedger(element: Element, props: { mobile: boolean, library:
   if (props.mobile) element.classList.add("ledger-invoice-dock")
   element.replaceChildren(host)
   const app = createApp(Workspace, {
-    mobile: props.mobile,
     saveFile: props.saveFile,
     library: markRaw(props.library),
   })

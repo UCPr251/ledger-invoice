@@ -30,7 +30,7 @@ const filtered = computed(() => {
   return rows
 })
 const measured=computed(()=>l.measure(filtered.value))
-const summary = computed(() => summarize(measured.value, l.categories, [], {}))
+const summary = computed(() => summarize(measured.value))
 const limit = ref(80)
 const order = ref<BillOrder>("")
 const charts = ref(true)

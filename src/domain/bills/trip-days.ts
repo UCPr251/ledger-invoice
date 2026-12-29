@@ -108,7 +108,7 @@ export function allowanceUsage(claims:readonly Claim[],exceptId?:string):Usage {
   return result
 }
 
-export interface DatedInput {name:string,dates?:DayUnits}
+interface DatedInput {name:string,dates?:DayUnits}
 
 export function occupiedDates(name:string,others:readonly DatedInput[]) {
   const key=rateKey(name)

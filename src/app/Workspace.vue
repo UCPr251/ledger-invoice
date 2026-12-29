@@ -5,7 +5,7 @@ import BookPicker from "@/components/BookPicker.vue"
 import type { Book, BookLibrary } from "@/storage/books.ts"
 import { message, type SaveFile } from "./ledger.ts"
 
-const props = defineProps<{ mobile: boolean, library: BookLibrary, saveFile?: SaveFile }>()
+const props = defineProps<{ library: BookLibrary, saveFile?: SaveFile }>()
 const app = ref<{ refresh: () => void }>()
 const books = shallowRef<Book[]>([])
 const active = ref("")
@@ -51,7 +51,7 @@ defineExpose({refresh})
 </script>
 <template>
   <App v-if="book && repo" :key="book.id" ref="app" :repo="repo" :book-name="book.name"
-    :mobile="mobile" :save-file="saveFile" @books="picking = true">
+    :save-file="saveFile" @books="picking = true">
     <div v-if="failure" class="error line" role="alert">{{ failure }}<button @click="refresh">刷新目录</button></div>
     <BookPicker v-if="picking" :library="library" :active="book.id" :initial="books"
       @select="select" @close="picking = false" @updated="books = $event"/>

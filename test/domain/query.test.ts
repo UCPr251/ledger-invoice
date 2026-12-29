@@ -69,6 +69,21 @@ describe("searchBills", () => {
 })
 
 describe("summarize", () => {
+  it("gives the same totals for filtered lists and a query across nested categories", () => {
+    const rows = [
+      bill("parent", "expense", "2026-10-31", 1200, "meal"),
+      bill("a", "expense", "2026-11-01", 600, "breakfast"),
+      bill("b", "expense", "2026-11-02", 880, "lunch"),
+      bill("other", "expense", "2026-11-02", 650, "travel"),
+    ]
+    const query = { categoryId: "meal", from: "2026-11-01" }
+    const result = summarize(searchBills(rows, categories, [], query))
+    assert.deepEqual(result, summarize(rows, categories, [], query))
+    assert.equal(result.expenseFen, 1480)
+    assert.deepEqual(result.byCategory.map(item => item.categoryId), ["breakfast", "lunch"])
+    assert.deepEqual(summarize([]), { incomeFen: 0, expenseFen: 0, byCategory: [], byDate: [] })
+  })
+
   it("separates expense and income, and totals by day and by the bill category only", () => {
     const bills = [
       bill("morning-a", "expense", "2026-11-01", 10, "breakfast"),
@@ -77,7 +92,7 @@ describe("summarize", () => {
       bill("parent", "expense", "2026-11-02", 100, "meal"),
     ]
 
-    const summary = summarize(bills, categories, [], {})
+    const summary = summarize(bills)
 
     assert.equal(summary.expenseFen, 130)
     assert.equal(summary.incomeFen, 500)

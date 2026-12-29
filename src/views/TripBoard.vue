@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef,watch} from "vue"
 import {message,money,useLedger} from "@/app/ledger.ts"
+import {metricFen} from "@/domain/bills/accounting.ts"
 import {stages} from "@/domain/bills/workflow.ts"
 import {nextDate,validDate} from "@/domain/bills/dates.ts"
 import {addFen} from "@/domain/money/money.ts"
@@ -75,7 +76,7 @@ const totals=computed(()=>{
     const row=stats.get(b.tripId || "")
     if (!row) continue
     row.count++
-    row[b.type]=addFen(row[b.type],b.amountFen-(l.basis==="personal" ? l.finance.recovered.get(b.id) ?? 0 : 0))
+    row[b.type] = addFen(row[b.type], metricFen(b, l.finance.recovered, l.basis))
     if (b.invoiceId) row.files.add(b.invoiceId)
     else if (b.needsInvoice) row.missing++
   }

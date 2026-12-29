@@ -1,7 +1,7 @@
 import {describe,it} from "node:test"
 import assert from "node:assert/strict"
 import type {Bill,Claim,Progress} from "../../src/domain/model.ts"
-import {accounting,allocate,metricBills} from "../../src/domain/bills/accounting.ts"
+import {accounting,allocate,metricBills,metricFen} from "../../src/domain/bills/accounting.ts"
 import {draftProgress,checkProgress} from "../../src/domain/bills/workflow.ts"
 import {expenseLine,pendingExpenses} from "../../src/domain/bills/allowance.ts"
 import {stackedSeries} from "../../src/domain/bills/period.ts"
@@ -123,13 +123,32 @@ describe("reimbursement accounting",()=>{
     const all=[...rows,...f.refunds]
     for (const mode of ["cash","personal"] as const) {
       const view=metricBills(all,f.recovered,mode)
-      const stats=summarize(view,[],[],{})
+      const stats=summarize(view)
       const data=stackedSeries(stats.byDate,aug.from,aug.to,view,f,mode==="personal").data
       assert.deepEqual(data[13].expense,[130,300,mode==="cash"?70:0])
       assert.deepEqual(data[19].income,[0,0,mode==="cash"?70:0])
       for (const d of data) for (const side of ["income","expense"] as const) {
         assert.equal(d[side].reduce((n,v)=>n+v,0),d[side==="expense"?"expenseFen":"incomeFen"])
       }
+    }
+  })
+  it("keeps trip amounts aligned with monthly charts for full and partial settlement", () => {
+    const rows = [
+      { ...expense("a", 500), progress: paid },
+      { ...expense("b", 800), progress: { ...paid, paidFen: 650 } },
+      { ...expense("c", 1000), progress: draftProgress() },
+      { ...expense("d", 2400), type: "income" as const, categoryId: "allowance" },
+    ]
+    const { recovered, refunds } = accounting(rows, [], [])
+    const all = [...rows, ...refunds]
+    for (const mode of ["cash", "personal"] as const) {
+      const summary = summarize(metricBills(all, recovered, mode))
+      const sum = (type: Bill["type"]) => all.filter(b => b.type === type)
+        .reduce((n, b) => n + metricFen(b, recovered, mode), 0)
+      assert.equal(sum("expense"), mode === "cash" ? 2300 : 1150)
+      assert.equal(sum("income"), mode === "cash" ? 3550 : 2400)
+      assert.equal(sum("expense"), summary.expenseFen)
+      assert.equal(sum("income"), summary.incomeFen)
     }
   })
   it("validates the progress calendar and preserves independent progress on unlink",async()=>{
