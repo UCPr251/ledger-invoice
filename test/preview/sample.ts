@@ -1,6 +1,6 @@
 import { PDFDocument } from "pdf-lib"
 import { BookLibrary } from "../../src/storage/books.ts"
-import { MemoryStorage } from "../../src/storage/memory.ts"
+import { MemoryStorage } from "../support/memory.ts"
 import { defaultAllowance, expenseLine, sumLines } from "../../src/domain/bills/allowance.ts"
 import { withPeriod } from "../../src/domain/bills/claim-period.ts"
 import { planAllowances } from "../../src/domain/bills/trip-days.ts"

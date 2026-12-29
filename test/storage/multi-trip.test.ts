@@ -11,7 +11,7 @@ import {unzipLibrary,zipLibrary} from "../../src/domain/invoices/export-pack.ts"
 import {invoiceGroups} from "../../src/domain/invoices/register.ts"
 import type {Bill,Claim,Trip} from "../../src/domain/model.ts"
 import {BookLibrary} from "../../src/storage/books.ts"
-import {MemoryStorage} from "../../src/storage/memory.ts"
+import {MemoryStorage} from "../support/memory.ts"
 
 const a:Trip={id:"a",origin:"重庆",destination:"昆明",name:"昆明",from:"2026-07-05",to:"2026-07-20",note:"进场"}
 const b={id:"b",origin:"昆明",destination:"玉溪",name:"玉溪",from:"2026-07-20",to:"2026-08-14",note:""} satisfies Trip

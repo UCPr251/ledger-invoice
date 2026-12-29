@@ -1,4 +1,4 @@
-import type { StoragePort } from "./port.ts"
+import type { StoragePort } from "../../src/storage/port.ts"
 
 /** 测试用端口，reads / writes / removes 按调用顺序记下路径 */
 export class MemoryStorage implements StoragePort {

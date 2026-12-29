@@ -2,7 +2,7 @@ import {draftProgress} from "../../src/domain/bills/workflow.ts"
 import { describe, it } from "node:test"
 import assert from "node:assert/strict"
 import { LedgerRepository, type BatchEntry } from "../../src/storage/repository.ts"
-import { MemoryStorage } from "../../src/storage/memory.ts"
+import { MemoryStorage } from "../support/memory.ts"
 
 function item(id:string, date="2026-01-10", hash=id, number=id): BatchEntry {
   return {

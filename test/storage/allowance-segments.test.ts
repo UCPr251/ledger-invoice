@@ -8,7 +8,7 @@ import {claimReport,claimText,tripTotals} from "../../src/domain/bills/claim-rep
 import {allowanceUsage,planAllowances,units,type Usage} from "../../src/domain/bills/trip-days.ts"
 import {draftProgress} from "../../src/domain/bills/workflow.ts"
 import {BookLibrary} from "../../src/storage/books.ts"
-import {MemoryStorage} from "../../src/storage/memory.ts"
+import {MemoryStorage} from "../support/memory.ts"
 
 const a:Trip={id:"a",name:"第一站",from:"2025-08-20",to:"2025-09-05",note:""}
 const b:Trip={id:"b",name:"第二站",from:"2025-09-06",note:""}

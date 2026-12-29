@@ -5,7 +5,7 @@ import {invoiceGroups} from "../../src/domain/invoices/register.ts"
 import {draftProgress,indexClaims,attachmentPath,describeFile,pendingMatches,similarBills} from "../../src/domain/bills/workflow.ts"
 import {zipLibrary,unzipLibrary} from "../../src/domain/invoices/export-pack.ts"
 import {BookLibrary} from "../../src/storage/books.ts"
-import {MemoryStorage} from "../../src/storage/memory.ts"
+import {MemoryStorage} from "../support/memory.ts"
 import {LedgerRepository,type BatchEntry} from "../../src/storage/repository.ts"
 
 const route:Trip={id:"t",name:"跨月出差",from:"2026-09-28",to:"2026-10-04",note:""}

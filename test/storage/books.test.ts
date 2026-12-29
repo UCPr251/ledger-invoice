@@ -2,7 +2,7 @@ import {draftProgress} from "../../src/domain/bills/workflow.ts"
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { BookLibrary } from "../../src/storage/books.ts"
-import { MemoryStorage } from "../../src/storage/memory.ts"
+import { MemoryStorage } from "../support/memory.ts"
 import { LedgerRepository } from "../../src/storage/repository.ts"
 import { unzipLibrary, zipLibrary } from "../../src/domain/invoices/export-pack.ts"
 

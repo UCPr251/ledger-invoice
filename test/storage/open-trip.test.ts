@@ -11,7 +11,7 @@ import {claimReport,claimText,tripTotals} from "../../src/domain/bills/claim-rep
 import {invoiceGroups} from "../../src/domain/invoices/register.ts"
 import {unzipLibrary,zipLibrary} from "../../src/domain/invoices/export-pack.ts"
 import {BookLibrary} from "../../src/storage/books.ts"
-import {MemoryStorage} from "../../src/storage/memory.ts"
+import {MemoryStorage} from "../support/memory.ts"
 
 const departure="2026-12-28", today="2026-12-31", tomorrow="2027-01-01", back="2027-01-02"
 const open:Trip={id:"stay",name:"驻场",origin:"重庆",destination:"昆明",from:departure,note:""}

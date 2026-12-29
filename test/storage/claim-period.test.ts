@@ -11,7 +11,7 @@ import {claimsFrom,draftProgress,indexClaims} from "../../src/domain/bills/workf
 import {invoiceGroups} from "../../src/domain/invoices/register.ts"
 import {unzipLibrary,zipLibrary} from "../../src/domain/invoices/export-pack.ts"
 import {BookLibrary} from "../../src/storage/books.ts"
-import {MemoryStorage} from "../../src/storage/memory.ts"
+import {MemoryStorage} from "../support/memory.ts"
 
 const trip={id:"trip",name:"驻场",origin:"重庆",destination:"昆明",from:"2026-09-06",to:"2027-02-01",note:""} satisfies Trip
 const end="2026-12-31", start="2027-01-01"

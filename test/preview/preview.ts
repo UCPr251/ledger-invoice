@@ -2,7 +2,7 @@ import "@/styles/index.scss"
 import { mountLedger } from "@/app/mount.ts"
 import { localToday } from "@/domain/bills/dates.ts"
 import { BookLibrary } from "@/storage/books.ts"
-import { MemoryStorage } from "@/storage/memory.ts"
+import { MemoryStorage } from "../support/memory.ts"
 import { demoLibrary } from "./sample.ts"
 
 const params = new URLSearchParams(location.search)

@@ -4,7 +4,7 @@ import { unzipSync } from "fflate"
 import { PDFDocument } from "pdf-lib"
 import { packageInvoices, unzipLibrary, zipLibrary } from "../../src/domain/invoices/export-pack.ts"
 import { LedgerRepository } from "../../src/storage/repository.ts"
-import { MemoryStorage } from "../../src/storage/memory.ts"
+import { MemoryStorage } from "../support/memory.ts"
 import { demoLibrary } from "../preview/sample.ts"
 
 it("演示账本能独立恢复，两种口径和合并行程差补一致，共用发票只导出一次", async () => {

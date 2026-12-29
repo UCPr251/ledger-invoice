@@ -8,7 +8,7 @@ import {draftProgress,claimsFrom,indexClaims} from "../../src/domain/bills/workf
 import {invoiceGroups} from "../../src/domain/invoices/register.ts"
 import {zipLibrary,unzipLibrary} from "../../src/domain/invoices/export-pack.ts"
 import {BookLibrary} from "../../src/storage/books.ts"
-import {MemoryStorage} from "../../src/storage/memory.ts"
+import {MemoryStorage} from "../support/memory.ts"
 import {LedgerRepository} from "../../src/storage/repository.ts"
 
 const trip:Trip={id:"trip",name:"跨月",from:"2026-09-29",to:"2026-10-02",note:""}

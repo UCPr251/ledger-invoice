@@ -6,7 +6,7 @@ import type { Bill, InvoiceMeta } from "../../src/domain/model.ts"
 import { invoiceGroups, sumGroups } from "../../src/domain/invoices/register.ts"
 import { unzipLibrary, zipLibrary, zipRawFiles } from "../../src/domain/invoices/export-pack.ts"
 import { LedgerRepository } from "../../src/storage/repository.ts"
-import { MemoryStorage } from "../../src/storage/memory.ts"
+import { MemoryStorage } from "../support/memory.ts"
 import { SiyuanStorage, putBytes } from "../../src/storage/siyuan.ts"
 
 const settled={...draftProgress(),state:"paid" as const,submittedOn:"2026-12-05",paidOn:"2026-12-06"}
