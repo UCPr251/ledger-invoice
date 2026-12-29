@@ -9,9 +9,9 @@ import { allowanceUsage, tripLabel } from "@/domain/bills/trip-days.ts"
 import { indexClaimBills } from "@/domain/bills/workflow.ts"
 import { checkLinks, defaultAllowance, pendingByTrip, pendingExpenses } from "@/domain/bills/allowance.ts"
 import { computed, inject, markRaw, reactive, ref, shallowRef, type InjectionKey } from "vue"
-import { monthRange } from "@/domain/bills/dates.ts"
+import { useRecordFilters } from "./record-filters.ts"
 import { defaults, type Features, type Trip, type Claim, type ClaimTrip } from "@/domain/model.ts"
-import type { Bill, BillType, Category, CustomIcon, Rule, InvoiceDatePreference } from "@/domain/model.ts"
+import type { Bill, Category, CustomIcon, Rule, InvoiceDatePreference } from "@/domain/model.ts"
 import type { InvoiceIndexRow } from "@/storage/normalize.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
 import { invoiceGroups, newest, type Status } from "@/domain/invoices/register.ts"
@@ -33,7 +33,7 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   const page = ref<Page>("month")
   const today = useLocalDay()
   const month = ref(today.value.slice(0, 7))
-  const period = ref({ from: "", to: "" })
+  const { fields, reconcile } = useRecordFilters(month)
   const features = shallowRef<Features>({...defaults})
   const allowance=shallowRef(defaultAllowance())
   const claimId=ref("")
@@ -45,10 +45,6 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   const claimEditor=shallowRef<ClaimEditorOptions|null>(null)
   const claims = shallowRef<Claim[]>([])
   const trips = shallowRef<Trip[]>([])
-  const tripId = ref("")
-  const showMissing = ref(false)
-  const billFilter = reactive({ category: "", exact: false, type: "" as BillType | "" })
-  const status = ref<Status>("all")
   const bills = shallowRef<Bill[]>([])
   const categories = shallowRef<Category[]>([])
   const icons = shallowRef<CustomIcon[]>([])
@@ -101,24 +97,16 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
     timer = setTimeout(() => { toast.value = "" }, 2800)
   }
 
-  function resetFilters(forMonth = false, filter: Status = "all", trip = "") {
-    tripId.value = trip
-    period.value = forMonth ? monthRange(month.value) : { from: "", to: "" }
-    status.value = filter
-    billFilter.category = billFilter.type = ""
-    billFilter.exact = false
-  }
-
   function navigate(target: Page, forMonth = false, filter: Status = "all", trip = "") {
     claimId.value = ""
-    showMissing.value = false
-    resetFilters(forMonth, filter, trip)
+    fields.showMissing.value = false
+    fields.resetFilters(forMonth, filter, trip)
     page.value = target
   }
 
   function showTripInvoices(id: string, missing = false) {
     navigate("invoices", false, "all", id)
-    showMissing.value = missing && features.value.matching
+    fields.showMissing.value = missing && features.value.invoices && features.value.matching
   }
 
   function showClaim(id:string) {
@@ -154,9 +142,8 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
       const flags = settings.value.features ?? {...defaults}
       const routeIds=new Set(routes.map(t=>t.id))
       if (list.value.some(b=>b.tripId && !routeIds.has(b.tripId))) throw new Error("行程尚未同步完整")
-      if (!flags.trips || !routes.some(t=>t.id===tripId.value)) tripId.value = ""
+      reconcile(flags, routeIds, cats.value)
       if ((!flags.trips && page.value==="trips") || (!flags.invoices && page.value==="invoices")) navigate("month")
-      if (!flags.matching) showMissing.value = false
       if (!flags.invoices && (batchFiles.value || editor.value?.seed)) close()
       checkLinks(index.claims,list.value,routeIds)
       finance.value=accounting(list.value,index.value,index.claims)
@@ -242,9 +229,9 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
     setTimeout(() => URL.revokeObjectURL(url), 60000)
   })
   return reactive({
-    repo: markRaw(repo), bookName: computed(bookName), page, today, month, period, status, bills, categories, rules, icons, invoices, budget, ready, error,
+    repo: markRaw(repo), bookName: computed(bookName), page, today, month, ...fields, bills, categories, rules, icons, invoices, budget, ready, error,
     editor, batchFiles, invoiceDate, importing, toast, notify, navigate, refresh, refreshLocal, close, edit, recognize, saved, download,
-    features, claims, trips, tripId, showTripInvoices, showMissing, billFilter, resetFilters, allowance, claimEditor, showClaim, claimId,
+    features, claims, trips, showTripInvoices, allowance, claimEditor, showClaim, claimId,
     claimIndex, claimBills, groups, pending, tripMap, peekClaimId, usage, contributions, additions, claimTrips,
     finance, visibleBills, basis, measure, setBasis,
     reviewIndex: computed(() => indexReviewBills(bills.value)),

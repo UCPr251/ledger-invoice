@@ -13,10 +13,10 @@ import RecordFilters from "@/components/RecordFilters.vue"
 import Glyph from "@/components/Glyph.vue"
 
 const l = useLedger()
-const text = ref(""), attachment = ref("")
+const text = ref("")
 const filter = l.billFilter
 const filtered = computed(() => {
-  const state = l.features.invoices ? attachment.value : ""
+  const state = filter.invoice
   let rows = searchBills(l.visibleBills, l.categories, l.features.invoices ? l.invoices : [], {
     ...l.period, text: text.value, categoryId: filter.exact ? "" : filter.category, type: filter.type || undefined,
     hasInvoice: state ? !["none","missing"].includes(state) : undefined,
@@ -48,7 +48,7 @@ const groups = computed(() => {
   return Array.from(byDay)
 })
 function reset() {
-  text.value = attachment.value = ""
+  text.value = ""
   l.resetFilters()
 }
 </script>
@@ -60,7 +60,7 @@ function reset() {
       <template #options>
         <LedgerSelect v-model="filter.type" label="收支类型" placeholder="全部收支" :options="{expense:'支出',income:'收入'}"/>
         <LedgerSelect v-model="filter.category" :placeholder="filter.exact && !filter.category ? '未分类' : '全部类别'" @update:model-value="filter.exact = false" label="筛选类别"/>
-        <LedgerSelect v-if="l.features.invoices" v-model="attachment" label="发票状态" placeholder="全部票据" :options="{yes:'有发票',none:'无发票',...(l.matching ? {missing:'待补票'} : {})}"/>
+        <LedgerSelect v-if="l.features.invoices" v-model="filter.invoice" label="发票状态" placeholder="全部票据" :options="{yes:'有发票',none:'无发票',...(l.matching ? {missing:'待补票'} : {})}"/>
       </template>
     </RecordFilters>
     <div v-if="filter.exact"><button class="tag positive" @click="filter.category = ''; filter.exact = false">仅此类别 · {{ l.categoryMap.get(filter.category)?.name || '未分类' }} ×</button></div>
