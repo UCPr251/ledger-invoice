@@ -120,7 +120,7 @@ describe("claim periods",()=>{
     assert.deepEqual(resized[0].dates,{[end]:1,[start]:1,"2027-01-02":2})
     assert.equal(resized[0].note,input.note)
     assert.equal(sumLines(resized.map(parseLine)).total,19000)
-    const cal=calendarPlan([first],[input],input.name,new Map())
+    const cal=calendarPlan([first],[input],input,new Map())
     setRange(cal,trip.from,trip.to)
     assert.equal(cal.calendar.size,117)
     assert.equal(cal.chosen.get(trip.id)?.[start],undefined)

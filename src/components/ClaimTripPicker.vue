@@ -39,15 +39,20 @@ const span=computed(()=>tripSpan(preview.value.routes))
 <template>
   <Sheet title="关联行程" class="trip-selector" @close="emit('close')">
     <label v-if="l.trips.length>4" class="search"><Glyph name="search"/><input type="search" v-model="query" placeholder="搜索行程、路线或项目"></label>
-    <div class="line"><b>已选 {{selection.length}} 个 · 覆盖 {{span.days}} 天</b>
-      <button v-if="checked.length" class="link" @click="checked=[]">清空选择</button>
+    <div class="line trip-tally">
+      <div aria-live="polite">
+        <b>已选 {{selection.length}} 个 · 覆盖 {{span.days}} 天</b>
+        <small v-if="span.overlap || span.gaps">重叠 {{span.overlap}} 天 · 间隔 {{span.gaps}} 天</small>
+        <small v-else-if="list.length>1">差补按实际出差日期去重</small>
+      </div>
+      <button class="link" :disabled="!checked.length" @click="checked=[]">清空选择</button>
     </div>
     <div v-if="changed.length" class="hint">
       <label class="check-line"><input type="checkbox" v-model="refresh">更新已修改的行程信息</label>
       <small>缩短行程会移出超出区间的费用和差补，原账单保留。延长行程后可调整报销截止日。</small>
     </div>
     <div class="trip-picks">
-      <label v-for="t in shown" :key="t.id" class="line" :class="{chosen:checked.includes(t.id)}">
+      <label v-for="t in shown" :key="t.id" class="line" :class="{chosen:checked.includes(t.id),removing:before.has(t.id) && !checked.includes(t.id)}">
         <input v-model="checked" type="checkbox" :value="t.id" :aria-label="t.name" :disabled="!t.to && t.from>l.today && !before.has(t.id)">
         <span class="grow">
           <b>{{tripLabel(t)}}</b>
@@ -60,10 +65,9 @@ const span=computed(()=>tripSpan(preview.value.routes))
       </label>
       <small v-if="!shown.length">{{l.trips.length?'没有匹配的行程':'还没有行程，可直接选择发票或无票支出。'}}</small>
     </div>
-    <small v-if="span.overlap || span.gaps">重叠 {{span.overlap}} 天 · 间隔 {{span.gaps}} 天，差补仅计实际覆盖日期。</small>
     <template #footer>
       <p v-if="preview.error" class="error">{{preview.error}}</p>
-      <p v-if="removed.length" class="warn">取消 {{removed.map(t=>t.name).join('、')}} 会移出相应支出、整张跨行程发票和补贴，原账单保留。</p>
+      <p v-if="before.size" :class="removed.length?'warn':'hint'" :title="removed.map(t=>t.name).join('、')">取消关联会移出相应支出、整张跨行程发票和补贴，原账单保留。</p>
       <button @click="emit('close')">取消</button>
       <button class="primary" :disabled="!!preview.error" @click="emit('apply',preview.routes)">{{removed.length?'确认调整':'确定'}} · {{selection.length}}</button>
     </template>

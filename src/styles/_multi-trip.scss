@@ -94,18 +94,33 @@
     .claim-picker .shared-note {color:var(--warn);}
   }
   .claim-picker {flex:none;}
+  .trip-tally {
+    flex:none;
+    small {display:block; margin-top:2px;}
+    .link {flex:none;}
+  }
   .trip-picks {
     display:grid; gap:8px; flex:none;
     label {padding:11px; border:1px solid var(--line); border-radius:12px; cursor:pointer;}
     .chosen {background:var(--tint); color:var(--primary); border-color:transparent;}
+    .removing {background:var(--warm); color:var(--warn); border-color:var(--warn);}
     .tag {flex:none;}
     small {display:block;}
     .grow {overflow-wrap:anywhere;}
   }
   .allowance-calendar {
     .li-sheet {width:min(492px,100%);}
+    time {white-space:nowrap;}
     .sheet-content {gap:10px;}
     .sheet-content > * { flex:none; }
+    .calendar-summary {
+      overflow-wrap:anywhere;
+      .link {flex:none;}
+      small {display:block; margin-top:2px;}
+      .selection-dates {color:var(--primary);}
+      .daily-rate {font-size:13px; margin-top:8px;}
+      input {width:112px; text-align:right; font-weight:600; font-size:15px;}
+    }
     .date-range,.day-actions {background:var(--canvas); padding:12px; border-radius:13px; gap:8px;}
     .day-actions {overflow-wrap:anywhere;}
     .day-actions button {white-space:normal;}

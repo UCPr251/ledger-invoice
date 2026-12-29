@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.11.2
+
+- Keep the trip picker and its list in place when selecting, deselecting or clearing trips.
+- Add multiple segments of the same daily allowance at different rates. Date edits preserve the other segments and respect half days already claimed.
+- Preview and explicitly confirm a later cutoff when adding an allowance to an ongoing trip. Preserve rates, notes and exclusions when resizing a claim period.
+
 ## v0.11.1
 
 - Show linked bills and similarity evidence together when an invoice matches by file content or invoice number.

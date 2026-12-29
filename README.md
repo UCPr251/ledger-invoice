@@ -63,11 +63,13 @@ Use **结束行程** on the trip card to record the actual return date. You can 
 
 Choose **生成报销单** on a trip to include eligible invoices, marked expenses without receipts and daily allowances. Requests may also contain only allowances or other expenses without receipts. Select existing expenses or add a bill directly in the request. Daily and flat allowances do not create expenses. Set one or more daily rates under **管理 → 功能 → 设置差补**. The default is CNY 80 per day, including both travel dates. Use **调整日期** to split transfer days, exclude time off or choose a date range. Each book permits a maximum of one day per calendar date and allowance name across all requests, including drafts. Gaps between trips are excluded. Unscheduled allowances on requests without trips use a manual day count.
 
+When a daily rate changes during a trip, use **调整日期 → 批量调整 → 仅计这段** to end the original segment. Choose **＋差旅补贴** to add a separate segment at the new rate. The calendar offers the remaining dates and preserves other segments. If the only ongoing trip has the latest cutoff, **延长并新增** can extend its period when you select a later end date. The next request starts the day after the new cutoff.
+
 By default each settlement records the actual allowance as separate income for each trip. Confirm the allowance separately if the amounts differ. A trip with manually recorded allowance income starts with this option unchecked. Open the income entry to update the original request. Reversing settlement removes the automatic income entry and preserves manual entries. Each book has its own preference. Changing it leaves prior settlements intact.
 
 ## Storage
 
-Upgrading from versions 0.8.0 through 0.11.0 to 0.11.1 requires no data conversion. Existing requests without an explicit period reserve their costs and allowances without setting a cutoff. Update all devices before editing open trips or period-based requests.
+Upgrading from versions 0.8.0 through 0.11.1 to 0.11.2 requires no data conversion. Existing requests without an explicit period reserve their costs and allowances without setting a cutoff. Update all devices before editing multiple segments of the same allowance on one trip.
 
 Version 0.8.0 changes the catalog, trip, reimbursement and backup formats. Older storage and backups require separate conversion. The plugin stores each book under `data/storage/petal/ledger-invoice/books/<id>/`. Keep a copy of your old plugin and data before upgrading. The plugin does not migrate previous directories automatically. The synced `books.json` catalog contains book names and IDs. Amounts use integer fen. Let workspace sync finish before switching devices. Removing the last link to an invoice also removes its original file. Back up your ledger before confirming a full restore, which replaces the current book.
 

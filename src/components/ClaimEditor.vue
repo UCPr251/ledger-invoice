@@ -5,8 +5,8 @@ import {message,money,useLedger} from "@/app/ledger.ts"
 import {allocate,expenseTotal} from "@/domain/bills/accounting.ts"
 import type {Bill,Claim,ClaimTrip} from "@/domain/model.ts"
 import {localToday} from "@/domain/bills/dates.ts"
-import {applyCalendar,calendarPlan,type CalendarPlan} from "@/domain/bills/allowance-calendar.ts"
-import {inScope,periodTrip} from "@/domain/bills/claim-period.ts"
+import {applyCalendar,calendarPlan,type CalendarPlan,type CalendarExtension} from "@/domain/bills/allowance-calendar.ts"
+import {inScope,periodTrip,withPeriod} from "@/domain/bills/claim-period.ts"
 import {tripSpan} from "@/domain/bills/trip-days.ts"
 import {describeCosts,invoiceTrips,type ClaimSelection} from "@/domain/bills/claim-costs.ts"
 import {paidAllowance,parseLine,sumLines,type LineInput} from "@/domain/bills/allowance.ts"
@@ -29,7 +29,7 @@ const {options:props}=defineProps<{options:ClaimEditorOptions}>()
 const emit=defineEmits<{close:[]}>()
 const l=useLedger(), original=props.original
 const {draft,lines,selected,selectedIds,selectedTrips,selectedBare,bills,additions,parents,usage,locked,
-  invoice,bare,append,changeTrips,changePeriod,scope,until,metadata}=useClaimDraft(props)
+  invoice,bare,append,changeTrips,changePeriod,extendForAllowance,scope,until,metadata}=useClaimDraft(props)
 const routesKey=ref(0)
 const errors=ref(new Map<string,string>())
 const periodIssue=computed(()=>draft.value.trips.find(t=>errors.value.get(t.id)))
@@ -38,7 +38,7 @@ function checkPeriod(id:string,error:string) {
   else errors.value.delete(id)
 }
 const creating=ref(false), picking=ref(false), reviewing=ref(!!props.review)
-const calendar=shallowRef<{row:LineInput,plan:CalendarPlan}>()
+const calendar=shallowRef<{row:LineInput,plan:CalendarPlan,adding:boolean,extension?:CalendarExtension}>()
 const preview=ref<InvoiceIndexRow>(), error=ref(""), busy=ref(false), removing=ref(false)
 const query=ref(""), allTrips=ref(false), expanded=ref(!draft.value.invoiceIds.length && !draft.value.trips.length)
 const originalIds=new Set(original?.invoiceIds)
@@ -88,12 +88,30 @@ function created(b:Bill) {
 function adjust(row:LineInput) {
   if (!row.name.trim()) {error.value="请先填写差补名称";return}
   try {
-    calendar.value={row,plan:calendarPlan(draft.value.trips,lines.value,row.name,usage.value)}
+    const trips=draft.value.trips
+    const adding=!lines.value.some(r=>r.key===row.key)
+    const plan=calendarPlan(trips,lines.value,row,usage.value)
+    const open=trips.filter(t=>!t.to && !l.tripMap.get(t.id)?.to)
+    const last=open[0]
+    let extension:CalendarExtension|undefined
+    if (adding && !parents.value.length && !periodIssue.value && open.length===1 && last.period &&
+        trips.every(t=>periodTrip(t).to<=last.period!.to)) {
+      const {from,to}=last.period
+      extension={id:last.id,name:last.name,to,until:end=>calendarPlan(
+        trips.map(t=>t.id===last.id?withPeriod(t,{from,to:end}):t),lines.value,row,usage.value,
+      )}
+    }
+    calendar.value={row,plan,adding,extension}
     error.value=""
   } catch(e) {error.value=message(e)}
 }
-function confirmCalendar(plan:CalendarPlan) {
-  lines.value=applyCalendar(lines.value,calendar.value!.row,plan.chosen)
+function confirmCalendar(plan:CalendarPlan,amount:string,end?:string) {
+  const {row,extension}=calendar.value!
+  try {
+    const next=applyCalendar(lines.value,{...row,amount},plan.chosen)
+    if (extension && end) extendForAllowance(extension.id,end)
+    lines.value=next
+  } catch(e) {error.value=message(e)}
   calendar.value=undefined
 }
 function addSelected(selection?:ClaimSelection) {
@@ -191,7 +209,7 @@ async function save() {
   <BillSheet v-if="creating" :claim-trip="draft.trips.length===1?draft.trips[0].id:''" :claim-date="draft.trips.length===1?periodTrip(draft.trips[0]).from:undefined" @cancel="creating=false" @created="created"/>
   <ClaimTripPicker v-if="picking" :trips="draft.trips" :until="until" @close="picking=false" @apply="chooseTrips"/>
   <ClaimAdditions v-if="reviewing" :costs="additions" @close="reviewing=false" @apply="addSelected"/>
-  <AllowanceCalendar v-if="calendar" :source="calendar.plan" :name="calendar.row.name" :trip-id="calendar.row.tripId" @apply="confirmCalendar" @close="calendar=undefined"/>
+  <AllowanceCalendar v-if="calendar" v-bind="calendar" @apply="confirmCalendar" @close="calendar=undefined"/>
   <Sheet v-show="!preview && !creating && !picking && !reviewing && !calendar" class="claim-editor" :title="removing?'删除报销单':original?'更新报销单':parents.length?'新建补报单':'新建报销单'" :busy="busy" @close="emit('close')">
     <p v-if="removing">确认删除「{{draft.name}}」？{{ original?.recordIncome?'对应的差补收入将一并撤销。':'' }}保留账单与发票，恢复各笔独立进度。</p>
     <template v-else>
@@ -279,7 +297,7 @@ async function save() {
             <small v-if="!shown.size">暂无可选的支出发票。可以单独申请无票费用。</small>
           </div>
         </template>
-        <ClaimLines @create="creating=true" @toggle="bare" @adjust="adjust" v-model="lines" :trips="draft.trips" :usage="usage" :bill-map="bills" :claim-id="draft.id" :scope="scope"/>
+        <ClaimLines @create="creating=true" @toggle="bare" @adjust="adjust" v-model="lines" :trips="draft.trips" :bill-map="bills" :claim-id="draft.id" :scope="scope"/>
       </template>
       <label class="field">报销单备注<input v-model="draft.note" placeholder="例如，差额或退回原因"></label>
     </template>

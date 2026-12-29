@@ -144,6 +144,8 @@ export function checkLinks(claims:readonly Claim[], bills:readonly Bill[], trips
 }
 
 export interface LineInput {
+  /** 草稿内区分同名的多个差补区间。parseLine 不写入这个标识。 */
+  key:symbol
   kind:ClaimLine["kind"]
   name:string
   amount:string
@@ -172,7 +174,7 @@ export function lineInput(row:ClaimLine):LineInput {
        ...(row.dates ? {tripId:row.tripId,dates:{...row.dates}} : {})}
     : {amount:formatFen(row.amountFen),days:"",billId:row.kind==="expense"?row.billId:"",
        ...(row.kind==="bonus" && row.tripId ? {tripId:row.tripId} : {})}
-  return {kind:row.kind,name:row.name,note:row.note,...extra}
+  return {key:Symbol(),kind:row.kind,name:row.name,note:row.note,...extra}
 }
 
 /** 有差额时不能假定公司扣减的是垫付费用，必须明确差补实收。 */

@@ -200,6 +200,16 @@ export function useClaimDraft(props:ClaimEditorOptions) {
     changeTrips(draft.value.trips.map(t=>t.id===id ? withPeriod(t,range) : t))
   }
 
+  // 日历明确确认延长截止日时，只扩大本期范围，保留现有费用和各段标准。
+  function extendForAllowance(id:string,to:string) {
+    const trip=scope.value.get(id)
+    if (locked || !trip?.period || trip.to || to<=trip.period.to) return
+    const extended=withPeriod(trip,{from:trip.period.from,to})
+    draft.value.trips=draft.value.trips.map(t=>t.id===id ? extended : t)
+    automatic=undefined
+    name()
+  }
+
   function metadata(result:Claim) {
     delete result.ignored
     if (result.state==="draft") {
@@ -214,5 +224,5 @@ export function useClaimDraft(props:ClaimEditorOptions) {
     return result
   }
   return {draft,lines,selected,selectedIds,selectedTrips,selectedBare,bills,additions,parents,usage,locked,
-    invoice,bare,append,changeTrips,changePeriod,scope,until,metadata}
+    invoice,bare,append,changeTrips,changePeriod,extendForAllowance,scope,until,metadata}
 }

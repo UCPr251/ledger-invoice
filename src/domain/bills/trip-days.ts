@@ -110,14 +110,18 @@ export function allowanceUsage(claims:readonly Claim[],exceptId?:string):Usage {
 
 export interface DatedInput {name:string,dates?:DayUnits}
 
-/** 仅计算可用余额，不改写已保存的草稿或用户调过的日期。 */
-export function remainingDates(trip:ClaimTrip,name:string,used:Usage,others:readonly DatedInput[]=[]):DayUnits {
-  const key=rateKey(name), previous=used.get(key)
+export function occupiedDates(name:string,others:readonly DatedInput[]) {
+  const key=rateKey(name)
   const taken=new Map<string,number>()
   for (const row of others) if (row.dates && rateKey(row.name)===key) {
     for (const [date,count] of Object.entries(row.dates)) taken.set(date,(taken.get(date) ?? 0)+count)
   }
-  return availableDays(periodTrip(trip),previous,taken)
+  return taken
+}
+
+/** 仅计算可用余额，不改写已保存的草稿或用户调过的日期。 */
+export function remainingDates(trip:ClaimTrip,name:string,used:Usage,others:readonly DatedInput[]=[]):DayUnits {
+  return availableDays(periodTrip(trip),used.get(rateKey(name)),occupiedDates(name,others))
 }
 
 function availableDays(trip:Trip & {to:string},previous?:ReadonlyMap<string,number>,taken?:ReadonlyMap<string,number>) {
