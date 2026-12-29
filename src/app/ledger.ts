@@ -1,4 +1,5 @@
 import { accounting, metricBills } from "@/domain/bills/accounting.ts"
+import { indexReviewBills } from "./invoice-review.ts"
 import { useBasisPreference } from "./basis-preference.ts"
 import { useLocalDay } from "./local-day.ts"
 import type { ClaimEditorOptions } from "./claim-draft.ts"
@@ -231,6 +232,7 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
     features, claims, trips, tripId, allowance, claimEditor, showClaim, claimId,
     claimIndex, claimBills, groups, pending, tripMap, peekClaimId, usage, contributions, additions, claimTrips,
     finance, visibleBills, basis, measure, setBasis,
+    reviewIndex: computed(() => indexReviewBills(bills.value)),
     expenseClaims:computed(()=>claimIndex.value.byExpense),
     matching: computed(()=>features.value.invoices && features.value.matching),
     claiming: computed(()=>features.value.invoices && features.value.claims),

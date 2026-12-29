@@ -1,0 +1,60 @@
+.ledger-invoice-host .ledger {
+  .duplicate-alert, .risk-bar {
+    background: var(--warm);
+    color: var(--warn);
+    border: 1px solid color-mix(in srgb, var(--warn) 23%, transparent);
+    border-radius: 11px;
+    font-size: 13px;
+    button.link { color: inherit; }
+    button.link:enabled:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+  }
+  .duplicate-alert {
+    padding: 10px 12px;
+    .risk-head { display: flex; align-items: center; gap: 6px; }
+    .risk-head b { font-size: 14px; }
+    .risk-head span { margin-left: auto; font-size: 12px; }
+    p { margin-top: 3px; }
+    > button.link { padding: 3px 0; min-height: 28px; }
+    .risk-bill {
+      display: flex; gap: 8px; align-items: center; margin-top: 7px; padding-top: 6px;
+      border-top: 1px solid color-mix(in srgb, var(--warn) 18%, transparent);
+      strong { color: var(--ink); font-size: 13px; font-weight: 600; }
+      small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--warn); }
+      button { flex: none; }
+    }
+  }
+  .similar-tip { overflow-wrap: anywhere; }
+  .duplicate-confirm .sheet-content { gap: 12px; }
+  .duplicate-list {
+    display: grid; gap: 3px; background: var(--canvas); border-radius: 10px;
+    padding: 10px 12px; overflow-wrap: anywhere; font-size: 13px;
+    small { color: var(--warn); }
+  }
+  .import-review {
+    .duplicate-filter {
+      display: flex; gap: 6px; margin-top: 8px;
+      button { font-size: 12px; min-height: 31px; padding: 4px 10px; border-radius: 7px; }
+      button:not(:first-child) { color: var(--warn); }
+      button[aria-pressed=true]:not(:first-child) { background: var(--warm); font-weight: 650; }
+    }
+    .review-toolbar > small { display: block; margin-top: 5px; }
+    .review-row.repeated { border-color: color-mix(in srgb, var(--warn) 38%, transparent); }
+    .review-row .duplicate-alert, .review-row .similar-tip { margin-bottom: 10px; }
+    .review-row .duplicate-alert { padding: 8px 10px; }
+    .review-head .tag { flex: none; }
+    .risk-bar { flex-basis: 100%; padding: 2px 10px; }
+    .risk-bar button { text-decoration: underline; text-underline-offset: 3px; }
+  }
+}
+
+@container ledger (max-width: 400px) {
+  .ledger-invoice-host .ledger {
+    .duplicate-alert { padding: 9px 10px; }
+    .duplicate-alert .risk-head b { font-size: 13px; }
+    .import-review .duplicate-filter {
+      gap: 4px;
+      button { flex: auto; padding-inline: 4px; }
+    }
+    .import-review .risk-bar { font-size: 12px; padding-inline: 7px; }
+  }
+}

@@ -4,7 +4,10 @@ import { message, money, useLedger } from "@/app/ledger.ts"
 import { readInvoice, type InvoicePrefill } from "@/services/invoice-flow.ts"
 import { InvoiceMatches } from "@/domain/invoices/duplicates.ts"
 import ProgressFields from "./ProgressFields.vue"
-import {draftProgress,pendingMatches,similarBills,type Candidate} from "@/domain/bills/workflow.ts"
+import {draftProgress} from "@/domain/bills/workflow.ts"
+import { reviewBatch } from "@/app/invoice-review.ts"
+import DuplicateConfirm from "./DuplicateConfirm.vue"
+import InvoiceWarning from "./InvoiceWarning.vue"
 import { uniqueTripForDate } from "@/domain/bills/trip-days.ts"
 import type { Bill, BillType, InvoiceMeta, Progress, Trip } from "@/domain/model.ts"
 import type { InvoiceIndexRow } from "@/storage/normalize.ts"
@@ -39,26 +42,18 @@ const props = defineProps<{ files: File[] }>()
 const l = useLedger()
 const rows = ref<Draft[]>([])
 const failures = ref<string[]>([])
-const advice = computed(()=>{
-  const earlier:(Candidate & {index:number})[]=[]
-  const result = new Map<number,{targets:Bill[],similar:string}>()
-  for (const row of rows.value) {
-    let amountFen=0
-    try {amountFen=parseYuanToFen(row.amount)} catch {continue}
-    const input={amountFen,type:row.type,date:row.date,categoryId:row.category,index:row.index,id:row.invoice.id}
-    const targets=l.matching ? pendingMatches(l.bills,input) : []
-    let similar=""
-    if (l.features.similar && !row.duplicate && !row.target) {
-      const prior=similarBills(l.bills,input).find(b=>!targets.includes(b))
-      const same=similarBills(earlier,input)[0]
-      if (prior) similar="账本中有相似记录 · "+prior.date+" "+money(prior.amountFen)+" "+prior.remark
-      else if (same) similar="与第 "+same.index+" 项相似，请核对"
-    }
-    result.set(row.index,{targets,similar})
-    if (row.checked) earlier.push(input)
-  }
-  return result
-})
+const reviews = computed(() => reviewBatch(rows.value, l.reviewIndex, {
+  matching:l.matching, similar:l.features.similar,
+}))
+function advice(row: Draft) { return reviews.value.get(row.index)! }
+function matchedBy(row: Draft) {
+  const previous = row.group.previous
+  if (previous) return row.invoice.contentHash === previous.contentHash ? "file" : "number"
+}
+function blocked(row: Draft) {
+  const previous = row.group.previous
+  return !!previous && (previous.progress?.state === "paid" || l.claimMap.has(previous.id))
+}
 const progress = ref(0)
 const reading = computed(() => progress.value < props.files.length)
 const error = ref("")
@@ -96,13 +91,34 @@ function assignTrip(tripId: string) {
 }
 const repeats = computed(() => rows.value.filter(row => row.duplicate).length)
 const linkCount = computed(()=>selected.value.filter(row=>row.target).length)
-const warned = computed(() => selected.value.filter(row => row.duplicate).length)
+const warned = computed(() => selected.value.filter(row => advice(row).needsConfirmation))
+const confirming = ref(false)
+const toolbar = ref<HTMLElement>()
+const filter = ref<"all" | "repeat" | "similar">("all")
+const editing = ref<number>()
+function isSimilar(row: Draft) {
+  const check = advice(row)
+  return !!(check.similar.length || check.similarTo || check.similarLinked || check.similarRepeat)
+}
+const similarRows = computed(() => rows.value.filter(isSimilar))
+// 金额暂时清空或日期尚未填完时，保留正在编辑的卡片和输入焦点。
+const shown = computed(() => filter.value === "repeat" ? rows.value.filter(row => row.duplicate)
+  : filter.value === "similar" ? rows.value.filter(row => row.index === editing.value || isSimilar(row)) : rows.value)
+function show(key: typeof filter.value) {
+  editing.value = undefined
+  filter.value = key
+  toolbar.value?.parentElement?.scrollTo(0,0)
+}
+function skipRepeated() {
+  for (const row of warned.value) row.checked = false
+  confirming.value = false
+  show("all")
+}
 const summary = computed(() => {
   const totals = {income:0, expense:0}
   const linked=new Set<string>()
   for (const row of selected.value) {
-    const existing=row.group.previous
-    if (existing && (existing.progress?.state==="paid" || l.claimMap.has(existing.id))) return {problem:"第 "+row.index+" 项已到账或已纳入报销单，不能追加支出",totals}
+    if (blocked(row)) return {problem:"第 "+row.index+" 项已到账或已纳入报销单，不能追加支出",totals}
     if (row.target && linked.has(row.target.id)) return {problem:"同一账单只能补一张票",totals}
     if (row.target) linked.add(row.target.id)
     try {
@@ -128,6 +144,7 @@ onMounted(async () => {
       if (closed) return
       const existing = matches.find(invoice)
       const group = existing ?? {first:index,progress:draftProgress()}
+      if (!group.first) group.first = index
       matches.add(invoice,group)
       rows.value.push({
         index, source, invoice, info, group, type:"expense", duplicate:!!existing,
@@ -144,8 +161,13 @@ onMounted(async () => {
 function choose(fresh: boolean) {
   for (const row of rows.value) row.checked = fresh && !row.duplicate && !row.info.multiple
 }
-async function save() {
+async function save(confirmed = false) {
+  confirming.value = false
   if (busy.value || reading.value || !selected.value.length || summary.value.problem) return
+  if (warned.value.length && !confirmed) {
+    confirming.value = true
+    return
+  }
   busy.value = true
   error.value = ""
   try {
@@ -168,16 +190,24 @@ async function save() {
 }
 </script>
 <template>
-  <Sheet v-show="!preview" class="import-review" title="批量挂票记账" :busy="busy" prevent-escape @close="l.close">
-    <div class="review-toolbar line">
-      <div class="grow">
-        <strong>{{ l.bookName }}</strong>
-        <small role="status">{{ reading ? '正在识别 ' + progress + ' / ' + files.length : '共 ' + files.length + ' 份 · 重复 ' + repeats + ' 份' }}</small>
+  <Sheet v-show="!preview && !confirming" class="import-review" title="批量挂票记账" :busy="busy" prevent-escape @close="l.close">
+    <div ref="toolbar" class="review-toolbar">
+      <div class="line">
+        <div class="grow">
+          <strong>{{ l.bookName }}</strong>
+          <small role="status">{{ reading ? '正在识别 ' + progress + ' / ' + files.length : '共 ' + files.length + ' 份 · 已选 ' + selected.length + ' 份' }}</small>
+        </div>
+        <button class="link" :disabled="busy || reading" @click="choose(true)">只选新票</button>
+        <button class="link" :disabled="busy || reading" @click="choose(false)">清空选择</button>
       </div>
-      <button class="link" :disabled="busy || reading" @click="choose(true)">只选新票</button>
-      <button class="link" :disabled="busy || reading" @click="choose(false)">清空选择</button>
+      <div v-if="!reading && (repeats || similarRows.length || filter !== 'all')" class="duplicate-filter" role="group" aria-label="核对发票">
+        <button :aria-pressed="filter==='all'" @click="show('all')">全部 {{ rows.length }}</button>
+        <button v-if="repeats" :aria-pressed="filter==='repeat'" @click="show('repeat')">重复发票 {{ repeats }}</button>
+        <button v-if="similarRows.length || filter==='similar'" :aria-pressed="filter==='similar'" @click="show('similar')">相似账单 {{ similarRows.length }}</button>
+      </div>
+      <small v-if="filter !== 'all'">筛选只影响显示，保存时包含全部勾选项。</small>
     </div>
-    <div v-if="l.features.trips && !reading && newBills.length" class="field trip-field" :inert="busy">
+    <div v-if="filter==='all' && l.features.trips && !reading && newBills.length" class="field trip-field" :inert="busy">
       <div class="line trip-caption">
         <span>统一指定行程 · {{ newBills.length }} 笔</span>
         <button v-if="suggestions.length" class="trip-fill" type="button" title="只填入已勾选、未选行程且日期唯一匹配的新账单" @click="fillMatches">
@@ -191,15 +221,19 @@ async function save() {
       </div>
     </div>
     <div v-for="failure in failures" :key="failure" class="error">{{ failure }}</div>
-    <article v-for="row in rows" :key="row.index" class="review-row" :class="{skip: !row.checked}" :inert="busy">
+    <div v-if="filter==='similar' && !shown.length" class="empty">没有相似账单<button @click="show('all')">查看全部</button></div>
+    <article v-for="row in shown" :key="row.index" class="review-row" :class="{skip: !row.checked, repeated:row.duplicate}"
+      :inert="busy" @focusin="editing=row.index">
       <div class="review-head line">
         <label class="line grow">
-          <input v-model="row.checked" type="checkbox" :aria-label="'选择第 '+row.index+' 份发票'">
+          <input v-model="row.checked" :disabled="blocked(row) && !row.checked" type="checkbox" :aria-label="'选择第 '+row.index+' 份发票'">
           <b>{{ row.index }}.</b><span :title="row.source.name">{{ row.source.name }}</span>
         </label>
-        <span v-if="row.duplicate" class="tag">{{ row.group.previous ? '已入账' : '同第 '+row.group.first+' 份' }}</span>
+        <span v-if="row.duplicate && !row.checked" class="tag">已跳过</span>
         <button class="link" @click="preview = row"><Glyph name="file"/>预览</button>
       </div>
+      <InvoiceWarning :review="advice(row)" :date="row.target?.date ?? row.date" :matched-by="matchedBy(row)" :locked="blocked(row)"/>
+      <small v-if="filter==='similar' && !isSimilar(row)">当前内容未匹配到相似账单</small>
       <div v-if="row.target" class="hint">补票 · {{row.target.date}} {{money(row.target.amountFen)}} {{row.target.remark}}，保留原账单信息
         <button class="link" @click="row.target=undefined">改为新增</button>
       </div>
@@ -207,7 +241,7 @@ async function save() {
         <label class="field">金额（元）<input v-model="row.amount" inputmode="decimal" placeholder="请填含税金额" aria-label="金额（元）"></label>
         <label class="field">账单日<DateField v-model="row.date" label="账单日"/></label>
         <div class="field">类别<LedgerSelect v-model="row.category" label="类别" placeholder="未分类"/></div>
-        <small v-if="row.group.previous && (l.claimMap.has(row.group.previous.id) || row.group.previous.progress?.state==='paid')" class="warn">已纳入报销单或已到账，不能追加支出。</small>
+        <small v-if="blocked(row)" class="review-tip">不能追加支出</small>
         <ProgressFields v-else-if="row.type==='expense'" v-model="row.group.progress" compact/>
         <div class="switches" role="group" aria-label="收支类型">
           <button :aria-pressed="row.type==='expense'" @click="row.type='expense'">支出</button>
@@ -216,13 +250,12 @@ async function save() {
         <input v-model="row.remark" class="review-note" placeholder="备注" aria-label="备注">
       </div>
       <TripField v-if="!row.target" v-model="row.tripId" :date="row.date" :label="'第 '+row.index+' 笔所属行程'"/>
-      <div v-if="!row.target && advice.get(row.index)?.targets.length" class="hint match-list">
+      <div v-if="!row.target && !blocked(row) && advice(row).targets.length" class="hint match-list">
         <b>可补到已有账单</b>
-        <button v-for="b in advice.get(row.index)?.targets" :key="b.id" class="link" @click="row.target=b; row.checked=true">
+        <button v-for="b in advice(row).targets" :key="b.id" class="link" @click="row.target=b; row.checked=true">
           <span>{{b.date}} · {{money(b.amountFen)}} {{b.remark || l.categoryMap.get(b.categoryId)?.name}}</span>补到此笔
         </button>
       </div>
-      <small v-if="advice.get(row.index)?.similar" class="review-tip">{{advice.get(row.index)?.similar}}</small>
       <small v-if="row.info.multiple" class="review-tip">含多张发票，建议分别导入单张原件。手动勾选将按一笔保存。</small>
       <small v-else-if="!row.info.amountYuan || !row.info.date" class="review-tip">未识别完整，请对照原件填写日期和含税金额。</small>
       <small v-else-if="row.info.activity && row.info.issueDate && row.info.activity.date !== row.info.issueDate">
@@ -231,7 +264,10 @@ async function save() {
     </article>
     <template #footer>
       <p v-if="error || l.error" class="error" role="alert">{{ error || l.error }}</p>
-      <p v-if="warned" class="warn">已选 {{ warned }} 份重复票，将新增账单并共用原件和报销状态。</p>
+      <div v-if="warned.length" class="risk-bar line" role="status">
+        <b>已选 {{ warned.length }} 份重复发票</b>
+        <button class="link" :disabled="busy || reading" @click="skipRepeated">取消勾选重复票</button>
+      </div>
       <div class="review-total grow" aria-live="polite">
         <span v-if="summary.problem" class="review-tip">{{ summary.problem }}</span>
         <template v-else>
@@ -241,10 +277,20 @@ async function save() {
         </template>
       </div>
       <button :disabled="busy" @click="l.close">取消</button>
-      <button class="primary" :disabled="busy || reading || !selected.length || !!summary.problem || !!l.error" @click="save">
-        {{ busy ? '保存中…' : '确认保存 ' + selected.length + ' 笔' }}
+      <button class="primary" :disabled="busy || reading || !selected.length || !!summary.problem || !!l.error" @click="save()">
+        {{ busy ? '保存中…' : warned.length ? '核对重复票' : '确认保存 ' + selected.length + ' 笔' }}
       </button>
     </template>
   </Sheet>
+  <DuplicateConfirm v-if="confirming" @back="confirming=false" @confirm="save(true)">
+    <p>已选 {{ selected.length }} 份发票，其中 <b>{{ warned.length }} 份重复</b>。请确认以下账单是否需要保留。</p>
+    <div v-for="row in warned" :key="row.index" class="duplicate-list">
+      <b>第 {{ row.index }} 份 · {{ row.source.name }}</b>
+      <p>{{ row.target ? '补到已有账单' : row.type === 'expense' ? '新增支出' : '新增收入' }} · {{ row.target?.date ?? row.date }} · {{ money(row.target?.amountFen ?? parseYuanToFen(row.amount)) }}</p>
+      <small v-if="row.group.previous">{{ advice(row).linked.length ? '该发票已入账' : '账本中已保存此原件' }}</small>
+      <small v-else>与所选第 {{ advice(row).repeatOf }} 份发票重复</small>
+    </div>
+    <button class="link" @click="skipRepeated">取消勾选重复票并返回</button>
+  </DuplicateConfirm>
   <InvoicePreview v-if="preview" :file="preview.invoice" :registered-id="preview.group.previous?.id" :source="preview.source" @close="preview = undefined"/>
 </template>

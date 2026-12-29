@@ -33,6 +33,7 @@ export interface ImportInvoiceResult {
   invoice: InvoiceMeta
   prefill: InvoicePrefill
   duplicateBills: Bill[]
+  matchedBy?: "file" | "number"
   splitLines: SplitDraftLine[]
 }
 
@@ -50,6 +51,11 @@ export function dropPendingInvoice(repo: LedgerRepository, id: string) {
 /** 保存账单前才把原文件和元数据写入私有目录 */
 export async function storePendingInvoice(repo: LedgerRepository, invoice: InvoiceMeta): Promise<void> {
   const bytes = pending.get(repo)?.get(invoice.id)
+  // 核对期间其他窗口可能已录入同一张发票，不能把它当作新票继续写入。
+  const current = await repo.findInvoiceDuplicate(invoice.contentHash, invoice.invoiceNumber)
+  if (current ? current.id !== invoice.id : !bytes) {
+    throw new Error("发票记录已更改，请重新导入核对")
+  }
   if (!bytes) return
   await repo.saveInvoiceBytes(invoice.id, invoice.fileName, invoice.mime, bytes)
   await repo.saveInvoice(invoice)
@@ -80,7 +86,7 @@ export async function importInvoiceFile(
     return {
       invoice: {...invoice, ...duplicate},
       prefill: {...prefill,invoiceId:duplicate.id},
-      duplicateBills, splitLines,
+      duplicateBills, splitLines, matchedBy:invoice.contentHash === duplicate.contentHash ? "file" : "number",
     }
   }
   if (!pending.has(repo)) pending.set(repo,new Map())

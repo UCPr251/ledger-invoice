@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.11.1
+
+- Show linked bills and similarity evidence together when an invoice matches by file content or invoice number.
+- Flag repeats within a batch, filter by duplicate or similar entries and deselect risky copies without resetting other choices.
+- Require explicit confirmation before reusing an invoice. Keep ordinary similarity warnings advisory and recheck the invoice register before saving.
+
 ## v0.11.0
 
 - Switch reporting modes alongside the month controls. Edit the monthly budget from the progress bar.
