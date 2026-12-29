@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.11.0
+
+- Switch reporting modes alongside the month controls. Edit the monthly budget from the progress bar.
+- Update totals and charts immediately, save the reporting preference in the background and restore the previous setting on failure.
+- Suggest a trip when the bill date matches exactly one trip. Apply suggestions individually or across checked imports, preserving manual selections and existing bills.
+- Allow each split line and imported bill to have its own trip.
+
 ## v0.10.0
 
 - Leave a return date blank, track the trip through the local day and record the actual return from the trip card.

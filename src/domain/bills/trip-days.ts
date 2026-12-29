@@ -13,6 +13,18 @@ export function tripLabel(trip:Trip) {
   return [trip.name,tripRoute(trip)].filter(Boolean).join(" · ")
 }
 
+/** 账单日须落在唯一一个行程内。转场当天或行程重叠时留给用户选择。 */
+export function uniqueTripForDate(trips: readonly Trip[], date: string, today: string): Trip | undefined {
+  if (!validDate(date)) return
+  let match: Trip | undefined
+  for (const trip of trips) {
+    if (date < trip.from || date > tripEnd(trip, today)) continue
+    if (match) return
+    match = trip
+  }
+  return match
+}
+
 export function byDeparture(a:Trip,b:Trip) {
   return a.from.localeCompare(b.from) || (a.to || "9999-12-31").localeCompare(b.to || "9999-12-31") || a.id.localeCompare(b.id)
 }

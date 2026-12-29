@@ -3,17 +3,18 @@ import { computed, ref } from "vue"
 import { addFen, parseYuanToFen, formatFen } from "@/domain/money/money.ts"
 import LedgerSelect from "./LedgerSelect.vue"
 import DateField from "./DateField.vue"
+import TripField from "./TripField.vue"
 import type { Bill, BillType } from "@/domain/model.ts"
 import type { SplitDraftLine } from "@/services/invoice-flow.ts"
 import { money } from "@/app/ledger.ts"
 import Sheet from "./Sheet.vue"
 import Glyph from "./Glyph.vue"
 
-const props = defineProps<{ lines: SplitDraftLine[], category: string, date: string, amount: string, type: BillType, invoiceId: string, useIssue: boolean, busy: boolean, error: string }>()
+const props = defineProps<{ lines: SplitDraftLine[], tripId: string, category: string, date: string, amount: string, type: BillType, invoiceId: string, useIssue: boolean, busy: boolean, error: string }>()
 const emit = defineEmits<{back: [], save: [bills: Bill[]]}>()
 function row(line?: SplitDraftLine) {
   return {id: crypto.randomUUID(), amount: line?.amountYuan || "", date: props.useIssue ? props.date : line?.date || props.date,
-    category: props.category, remark: line?.remark || ""}
+    tripId: props.tripId, category: props.category, remark: line?.remark || ""}
 }
 const drafts = ref(props.lines.length > 1 ? props.lines.map(row) : [row(),row()])
 const target = computed(() => {
@@ -28,6 +29,7 @@ function submit() {
   if (!valid.value) return
   emit("save",drafts.value.map(d => ({
     id: d.id, type: props.type, date: d.date, categoryId: d.category, categorySource: "manual",
+    ...(d.tripId ? {tripId:d.tripId} : {}),
     amountFen: parseYuanToFen(d.amount), remark: d.remark.trim(), invoiceId: props.invoiceId,
   })))
 }
@@ -45,6 +47,7 @@ function submit() {
         <LedgerSelect v-model="d.category" label="明细类别" placeholder="未分类"/>
         <input v-model="d.remark" aria-label="明细备注" placeholder="备注">
       </div>
+      <TripField v-model="d.tripId" :date="d.date" :label="'明细 '+(i+1)+' 所属行程'"/>
     </div>
     <button @click="drafts.push(row())"><Glyph name="plus"/>增加明细</button>
     <button v-if="target && sum !== null && sum < target && drafts.filter(d => !d.amount).length === 1" @click="drafts.find(d => !d.amount)!.amount = formatFen(target-sum)">填入剩余 {{ money(target-sum) }}</button>

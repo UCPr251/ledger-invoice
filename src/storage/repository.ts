@@ -75,6 +75,7 @@ interface DocumentRead {
 /** 账票本仓库，只依赖存储端口，按月份文件保存账单 */
 export class LedgerRepository {
   private readonly port: StoragePort
+  private settingsQueue = Promise.resolve()
 
   constructor(port: StoragePort) {
     this.port = port
@@ -87,7 +88,14 @@ export class LedgerRepository {
     return { value: normalized.value, issues: [...parsed.issues, ...normalized.issues] }
   }
 
-  async saveSettings(changes: Partial<Settings>): Promise<void> {
+  saveSettings(changes: Partial<Settings>): Promise<void> {
+    // 收支方式在后台保存。按顺序读、改、写，避免和预算、功能开关等相互覆盖。
+    const result = this.settingsQueue.then(() => this.updateSettings(changes))
+    this.settingsQueue = result.catch(() => {})
+    return result
+  }
+
+  private async updateSettings(changes: Partial<Settings>) {
     const current = await this.loadSettings()
     if (current.issues.length) throw new Error("设置读取失败，无法保存")
     const settings = { ...current.value, ...changes }

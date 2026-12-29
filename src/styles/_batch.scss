@@ -11,6 +11,8 @@
     background: var(--paper); padding: 12px 16px 15px; border-radius: 13px; border: 1px solid var(--line);
     &.skip { border-style: dashed; background: transparent; color: var(--muted); }
     > small { display: block; margin-top: 7px; }
+    .trip-field { margin-top: 8px; font-size: 12px; color: var(--muted); }
+    .trip-field .li-picker { color: var(--ink); }
     .switches { width: 100%; }
     .switches button { padding-inline: 5px; }
   }

@@ -46,7 +46,10 @@ function findActivity(norm: string, compact: string): InvoiceActivity | undefine
     if (date) return { date, label }
   }
   if (compact.includes("铁路电子客票")) {
-    const date = calendarDate(/(\d{4})年(\d{1,2})月(\d{1,2})日\d{1,2}[:：]\d{2}开/.exec(compact))
+    // PDF 文本层有时将客票标题插在乘车日期与发车时刻之间。先排除明确标注的开票日期。
+    const boarding = compact.replace(/电子发票[（(]铁路电子客票[）)]/g, "")
+      .replace(/开票日期[：:]?\d{4}年\d{1,2}月\d{1,2}日/g, " ")
+    const date = calendarDate(/(\d{4})年(\d{1,2})月(\d{1,2})日\d{1,2}[:：]\d{2}开/.exec(boarding))
     if (date) return { date, label: "乘车日" }
   }
   if (compact.includes("出行日期") && /旅客运输|交通运输|客运服务/.test(compact)) {

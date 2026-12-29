@@ -1,4 +1,5 @@
 import { accounting, metricBills } from "@/domain/bills/accounting.ts"
+import { useBasisPreference } from "./basis-preference.ts"
 import { useLocalDay } from "./local-day.ts"
 import type { ClaimEditorOptions } from "./claim-draft.ts"
 import { claimAdditions, planClaimTrips, supplementTrips } from "@/domain/bills/claim-costs.ts"
@@ -8,7 +9,7 @@ import { indexClaimBills } from "@/domain/bills/workflow.ts"
 import { checkLinks, defaultAllowance, pendingByTrip, pendingExpenses } from "@/domain/bills/allowance.ts"
 import { computed, inject, markRaw, reactive, ref, shallowRef, type InjectionKey } from "vue"
 import { currentMonthKey, monthRange } from "@/domain/bills/dates.ts"
-import { defaults, type Basis, type Features, type Trip, type Claim, type ClaimTrip } from "@/domain/model.ts"
+import { defaults, type Features, type Trip, type Claim, type ClaimTrip } from "@/domain/model.ts"
 import type { Bill, Category, CustomIcon, Rule, InvoiceDatePreference } from "@/domain/model.ts"
 import type { InvoiceIndexRow } from "@/storage/normalize.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
@@ -36,7 +37,10 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   const allowance=shallowRef(defaultAllowance())
   const claimId=ref("")
   const peekClaimId=ref("")
-  const basis=ref<Basis>("cash")
+  const {basis, setBasis, beginRead} = useBasisPreference(
+    mode => repo.saveSettings({basis:mode}),
+    error => notify("收支方式保存失败，已恢复原设置 · " + message(error)),
+  )
   const claimEditor=shallowRef<ClaimEditorOptions|null>(null)
   const claims = shallowRef<Claim[]>([])
   const trips = shallowRef<Trip[]>([])
@@ -49,15 +53,11 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   const invoices = shallowRef<InvoiceIndexRow[]>([])
   const finance=shallowRef(accounting([],[],[]))
   const claimIndex=computed(()=>finance.value.owners)
-  const visibleBills=computed(()=>basis.value==="cash" ? [...bills.value,...finance.value.refunds].sort(newest) : bills.value)
+  const cashBills=computed(()=>finance.value.refunds.length ? [...bills.value,...finance.value.refunds].sort(newest) : bills.value)
+  const visibleBills=computed(()=>basis.value==="cash" ? cashBills.value : bills.value)
   const pendingBare=computed(()=>pendingExpenses(bills.value,claimIndex.value.byExpense))
   function measure(list:readonly Bill[], mode=basis.value) {
     return metricBills(list,finance.value.recovered,mode)
-  }
-  async function setBasis(mode:Basis) {
-    if (mode===basis.value) return
-    try { await repo.saveSettings({basis:mode}); basis.value=mode }
-    catch(e) { notify(message(e)) }
   }
   const groups=computed(()=>invoiceGroups(bills.value,invoices.value,{from:"",to:""}))
   const pendingInvoices=computed(()=>pendingByTrip(groups.value,claimIndex.value.byInvoice))
@@ -121,6 +121,7 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
   }
   async function reload(changed?: ReadonlySet<string>) {
     const seq = ++sequence
+    const applyBasis = beginRead()
     const reuse = changed && snapshot ? { bills: snapshot, changed } : undefined
     snapshot = undefined
     try {
@@ -143,7 +144,7 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
       if (!flags.invoices && (batchFiles.value || editor.value?.seed)) close()
       checkLinks(index.claims,list.value,routeIds)
       finance.value=accounting(list.value,index.value,index.claims)
-      basis.value=settings.value.basis
+      applyBasis(settings.value.basis)
       if (!flags.invoices || !flags.claims) {
         peekClaimId.value=""
         claimEditor.value=null

@@ -72,6 +72,15 @@ describe("invoice text parser", () => {
     assert.equal(parseInvoiceText("票价：其他项目 ¥100.00").totalFen, null)
     assert.equal(parseInvoiceText("纳税人识别号 123456789012345678").invoiceNumber, "")
   })
+  it("recognizes a railway date interrupted by the ticket heading without treating issue dates as travel", () => {
+    for (const title of ["电子发票（铁路电子客票）", "电子发票 ( 铁 路 电 子 客 票 )"]) {
+      const parsed = parseInvoiceText(`D123 2026 年 12 月 31 日 ${title} 15:01 开 票价 ￥29.00 开票日期：2027年01月02日`)
+      assert.deepEqual(parsed.activity, {date:"2026-12-31", label:"乘车日"})
+      assert.equal(preferredInvoiceDate(parsed,"actual"),"2026-12-31")
+      assert.equal(preferredInvoiceDate(parsed,"issue"),"2027-01-02")
+      assert.equal(parseInvoiceText(`开票日期：2027年01月02日 ${title} 15:01开`).activity, undefined)
+    }
+  })
   it("prefers a labelled payment over travel and supports either date priority", () => {
     const parsed = parseInvoiceText("开票日期：2026-12-21 乘车日期 2026年11月30日 支 付 时 间：2026/11/20 11:35")
     assert.equal(preferredInvoiceDate(parsed,"actual"),"2026-11-20")

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
-import { currentMonthKey, monthRange } from "@/domain/bills/dates.ts"
+import { monthRange } from "@/domain/bills/dates.ts"
 import { summarize } from "@/domain/bills/query.ts"
 import {stages} from "@/domain/bills/workflow.ts"
 import {expenseTotal} from "@/domain/bills/accounting.ts"
@@ -16,17 +16,22 @@ import CategoryPieChart from "@/components/charts/CategoryPieChart.vue"
 
 const l = useLedger()
 const editing = ref(false), saving = ref(false), draft = ref(""), error = ref("")
+const currentMonth = computed(() => l.today.slice(0,7))
+const tipOpen = ref(false)
+const basisTip = computed(() => l.basis === "cash" ? "回款计入到账月" : "回款抵扣原支出")
 const period = computed(() => monthRange(l.month))
-const bills = computed(() => l.visibleBills.filter(b => b.date.startsWith(l.month)))
-const measured=computed(()=>l.measure(bills.value))
+const original = computed(() => l.bills.filter(b => b.date.startsWith(l.month)))
+const bills = computed(() => l.basis === "cash" ? l.visibleBills.filter(b => b.date.startsWith(l.month)) : original.value)
+const personal = computed(() => l.measure(original.value,"personal"))
+const measured = computed(() => l.basis === "cash" ? bills.value : personal.value)
 const summary = computed(() => summarize(measured.value, l.categories, [], {}))
-const budgetUsed=computed(()=>expenseTotal(l.measure(bills.value,"personal").filter(b=>b.type==="expense")))
+const budgetUsed=computed(()=>expenseTotal(personal.value.filter(b=>b.type==="expense")))
 const balance = computed(() => (l.budget ?? 0) - budgetUsed.value)
 const percent = computed(() => l.budget ? Math.round(budgetUsed.value / l.budget * 100) : 0)
 const net=computed(()=>summary.value.incomeFen-summary.value.expenseFen)
 const counts=computed(()=>Object.entries(stages).map(([key,label])=>{
   const state=key as keyof typeof stages
-  const rows=bills.value.filter(b=>l.finance.progress.get(b.id)?.state===state)
+  const rows=original.value.filter(b=>l.finance.progress.get(b.id)?.state===state)
   return {state,label,count:rows.length,total:expenseTotal(rows)}
 }))
 const outstanding=computed(()=>expenseTotal(l.bills.filter(b=>{
@@ -61,16 +66,25 @@ async function save(clear = false) {
 </script>
 
 <template>
-  <div class="month-tools line">
+  <div class="month-tools line" :class="{'with-basis': l.features.invoices}">
     <div class="actions">
       <button class="square" aria-label="上个月" @click="move(-1)"><Glyph name="left"/></button>
-      <h1>{{ l.month.slice(0,4) }} 年 {{ Number(l.month.slice(5)) }} 月</h1>
+      <h1>
+        <span class="month-full">{{ l.month.slice(0,4) }} 年 {{ Number(l.month.slice(5)) }} 月</span>
+        <span class="month-short">{{ l.month.replace('-', '.') }}</span>
+      </h1>
       <button class="square" aria-label="下个月" @click="move(1)"><Glyph name="right"/></button>
-      <button v-if="l.month !== currentMonthKey()" class="bare" @click="l.month = currentMonthKey()">回本月</button>
+      <button v-if="l.month !== currentMonth" class="bare month-now" aria-label="回本月" @click="l.month = currentMonth">
+        <span class="month-full">回本月</span><span class="month-short">今</span>
+      </button>
     </div>
-    <button class="bare" @click="openBudget"><Glyph name="edit"/>{{ l.budget == null ? '设置预算' : '修改预算' }}</button>
+    <div v-if="l.features.invoices" class="line basis-header">
+      <BasisSwitch/>
+      <button class="bare square tip-toggle" :aria-label="'统计说明，'+basisTip" :aria-expanded="tipOpen"
+        @click="tipOpen = !tipOpen" @blur="tipOpen = false" @keydown.esc="tipOpen = false"><Glyph name="info"/></button>
+      <small :class="{open:tipOpen}">{{ basisTip }}</small>
+    </div>
   </div>
-  <div v-if="l.features.invoices" class="line basis-header"><BasisSwitch/><small>{{l.basis==='cash'?'回款计入到账月':'回款抵扣原支出'}}</small></div>
   <div class="overview">
     <section class="hero" :class="{wide:!l.features.invoices}">
       <TripArt/>
@@ -79,7 +93,7 @@ async function save(clear = false) {
         <div><span>月收入</span><b>{{ money(summary.incomeFen) }}</b></div>
       </div>
       <div class="month-net">月结余 {{net<0?'−':''}}{{money(Math.abs(net))}}</div>
-      <button class="budget" @click="openBudget">
+      <button class="budget" :title="l.budget == null ? '设置每月预算' : '修改每月预算'" @click="openBudget">
         <span class="line"><span>每月预算 {{ l.budget === null ? '未设置' : money(l.budget) }}</span>
           <span v-if="l.budget !== null" :class="{ over: balance < 0 }">{{ balance < 0 ? '已超支' : '剩余' }} {{ money(Math.abs(balance)) }}</span>
           <span v-else>设置预算 ›</span>

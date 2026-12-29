@@ -1,3 +1,9 @@
+.ledger-invoice-host .ledger .month-tools {
+  white-space: nowrap;
+  .month-short, .tip-toggle { display: none; }
+  .basis-header { position: relative; gap: 12px; }
+  .basis-switch button { padding-inline: 12px; }
+}
 .ledger-invoice-host .overview {
   display: grid;
   grid-template-columns: minmax(0,1.32fr) minmax(0,1fr);
@@ -20,7 +26,7 @@
   .budget {
     position: relative; align-items: stretch; flex-direction: column; padding: 0; gap: 10px;
     background: none; border: none; font-size: 13px; text-align: left; white-space: normal;
-    &:hover { background: #ffffff0d; }
+    &:enabled:hover { background: #ffffff0d; }
     &:focus-visible { outline-color: white; }
     small { color: #d4efe7; }
     .track { background: #ffffff36; }

@@ -9,6 +9,7 @@ import { sameBill } from "@/storage/repository.ts"
 import { localToday } from "@/domain/bills/dates.ts"
 import LedgerSelect from "./LedgerSelect.vue"
 import DateField from "./DateField.vue"
+import TripField from "./TripField.vue"
 import { dropPendingInvoice, importInvoiceFile, storePendingInvoice, type ImportInvoiceResult } from "@/services/invoice-flow.ts"
 import { message, money, useLedger } from "@/app/ledger.ts"
 import Sheet from "./Sheet.vue"
@@ -47,7 +48,7 @@ function pickDate(issue: boolean) {
 const category = ref(bill?.categoryId || seed?.prefill.categoryId || "")
 const remark = ref(bill?.remark || seed?.prefill.remark || "")
 const invoiceId = ref(bill?.invoiceId || seed?.invoice.id || "")
-const tripId = ref(bill ? bill.tripId || "" : props.claimTrip ?? l.tripId)
+const tripId = ref(bill?.tripId || props.claimTrip || "")
 const missing = ref(!!bill?.needsInvoice)
 const attachments = ref<Attachment[]>([...(bill?.attachments ?? [])])
 const sources = new Map<string,File>()
@@ -140,7 +141,6 @@ async function save(rows?: Bill[]) {
     if (!date.value) throw new Error("请选择日期")
     const source = bill || initial.value
     const original = target.value ?? bill
-    if (tripId.value && !l.tripOptions[tripId.value]) throw new Error("行程已移除，请重新选择")
     const allFiles = [...(target.value?.attachments ?? []),...attachments.value]
     const next: Bill = target.value ? {...target.value,invoiceId:invoiceId.value} : {
       id, type: type.value, amountFen: parseYuanToFen(amount.value), date: date.value,
@@ -150,6 +150,7 @@ async function save(rows?: Bill[]) {
       ...(tripId.value ? {tripId:tripId.value} : {}),
       ...(missing.value && !invoiceId.value && type.value==="expense" ? {needsInvoice:true} : {}),
     }
+    if ((rows ?? [next]).some(row => row.tripId && !l.tripMap.has(row.tripId))) throw new Error("行程已移除，请重新选择")
     if (target.value) {
       delete next.needsInvoice
       delete next.progress
@@ -169,7 +170,7 @@ async function save(rows?: Bill[]) {
     await l.repo.withAttachments(allFiles,sources,async ()=>{
       if (attached.value) await storePendingInvoice(l.repo, attached.value.invoice)
       if (rows) await l.repo.saveSplit(rows.map((row,i)=>({...row,
-        ...(tripId.value ? {tripId:tripId.value} : {}), ...(i===0 && allFiles.length ? {attachments:allFiles} : {}),
+        ...(i===0 && allFiles.length ? {attachments:allFiles} : {}),
       })))
       else if (!unchanged) await l.repo.saveBill(next, original ?? null)
     })
@@ -213,7 +214,7 @@ async function remove() {
 <template>
   <InvoicePreview v-if="otherPreview" attachment :file="otherPreview" :source="sources.get(otherPreview.id)" @close="otherPreview=undefined"/>
   <InvoicePreview v-else-if="preview && file" :file="file" @close="preview = false"/>
-  <BillSplitSheet v-else-if="splitting && invoiceId" :type="type" :amount="amount" :date="date" :category="category"
+  <BillSplitSheet v-else-if="splitting && invoiceId" :trip-id="tripId" :type="type" :amount="amount" :date="date" :category="category"
     :invoice-id="invoiceId" :lines="attached?.splitLines || []" :use-issue="issueSelected && date === initial?.issueDate" :busy="busy" :error="error"
     @back="splitting = false; error = ''" @save="save"/>
   <Sheet v-else :title="nested ? '新增无票支出' : deleting ? '删除账单' : bill ? '编辑账单' : seed ? '挂票记账' : '记一笔'" prevent-escape :busy="busy" @close="cancel">
@@ -260,7 +261,7 @@ async function remove() {
         </button>
       </div>
       <label class="field">备注<input v-model="remark" @input="touched.add('remark')" placeholder="例如，车站 → 酒店" autocomplete="off"></label>
-      <div v-if="l.features.trips" class="field">所属行程<LedgerSelect v-model="tripId" label="所属行程" placeholder="不关联行程" :options="l.tripOptions"/></div>
+      <TripField v-model="tripId" :date="date"/>
       <div v-if="options.length" class="hint match-list">
         <b>可能是以下待补票账单</b>
         <button v-for="b in options" :key="b.id" class="link" @click="target=b">

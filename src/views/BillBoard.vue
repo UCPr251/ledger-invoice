@@ -37,7 +37,7 @@ const order = ref<BillOrder>("")
 const charts = ref(true)
 const net = computed(() => summary.value.incomeFen - summary.value.expenseFen)
 const amountOrder = computed(() => ["large","small"].includes(order.value))
-const sorted = computed(() => sortBills(filtered.value,order.value))
+const sorted = computed(() => order.value ? sortBills(filtered.value,order.value) : filtered.value)
 const visible = computed(() => sorted.value.slice(0,limit.value))
 watch(sorted, () => { limit.value = 80 })
 const groups = computed(() => {
@@ -89,8 +89,11 @@ function reset() {
     <CategoryPieChart interactive @filter="slice" :items="summary.byCategory" :total="summary.expenseFen" :income="summary.incomeFen"/>
   </div>
   <section v-if="filtered.length" class="card records">
-    <small v-if="l.basis==='personal' && l.features.invoices">明细保留原金额，统计只计个人承担的部分。</small>
-    <header class="line list-order"><h2>账单明细</h2>
+    <header class="line list-order">
+      <div class="list-title">
+        <h2>账单明细</h2>
+        <small v-if="l.features.invoices">{{ l.basis==='personal' ? '明细保留原金额，统计只计自付部分' : '报销回款按到账日计入收入' }}</small>
+      </div>
       <LedgerSelect v-model="order" label="账单排序" placeholder="日期从新到旧"
         :options="{oldest:'日期从旧到新',large:'金额从大到小',small:'金额从小到大'}"/>
     </header>

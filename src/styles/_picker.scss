@@ -1,4 +1,16 @@
 .ledger-invoice-host .ledger {
+  .trip-field {
+    gap: 4px;
+    .trip-caption { min-height: 28px; }
+    .trip-caption > span { flex: none; }
+    .trip-fill {
+      min-height: 28px; gap: 5px; padding: 3px 9px; border: none;
+      border-radius: 8px; color: var(--primary); background: var(--tint); font-size: 12px;
+      .li-glyph { width: 14px; height: 14px; }
+      span { overflow: hidden; text-overflow: ellipsis; }
+      &:enabled:hover { background: color-mix(in srgb,var(--primary) 12%,var(--tint)); }
+    }
+  }
   button.li-picker {
     width: 100%; text-align: left; font-size: 14px; font-weight: 400; gap: 7px;
     transition: border-color .14s, box-shadow .14s, background .14s;

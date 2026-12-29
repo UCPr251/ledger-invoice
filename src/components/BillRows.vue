@@ -15,7 +15,6 @@ const l = useLedger()
     <span class="grow">
       <strong>{{ l.categoryMap.get(b.categoryId)?.name || '未分类' }}</strong>
       <small>{{ [fullDate ? b.date : dated ? b.date.slice(5) : '', l.features.trips && b.tripId ? l.tripOptions[b.tripId] : '', b.attachments?.length ? b.attachments.length+' 个附件' : '', b.remark].filter(Boolean).join(' · ') || (b.type === 'expense' ? '支出' : '收入') }}</small>
-      <small v-if="l.finance.recovered.has(b.id) && (l.basis==='personal' || l.finance.recovered.get(b.id)!==b.amountFen)">自付 {{money(b.amountFen-(l.finance.recovered.get(b.id) ?? 0))}}</small>
     </span>
     <span v-if="l.matching && b.needsInvoice" class="tag">待补票</span>
     <span v-else-if="l.features.invoices && l.finance.progress.has(b.id)" class="tag" :class="{paid:l.finance.progress.get(b.id)?.state==='paid'}">
@@ -23,7 +22,10 @@ const l = useLedger()
     </span>
     <span v-else-if="l.features.invoices && b.invoiceId" class="tag"><Glyph name="invoices"/>不报销</span>
     <span v-else-if="l.features.invoices && (b.claimId || b.refundOf)" class="tag paid">已到账</span>
-    <strong class="amount" :class="{ income: b.type === 'income' }">{{ b.type === 'income' ? '+' : '−' }}{{ money(b.amountFen) }}</strong>
+    <span class="amount">
+      <strong :class="{ income: b.type === 'income' }">{{ b.type === 'income' ? '+' : '−' }}{{ money(b.amountFen) }}</strong>
+      <small v-if="l.finance.recovered.has(b.id) && (l.basis==='personal' || l.finance.recovered.get(b.id)!==b.amountFen)">自付 {{money(b.amountFen-(l.finance.recovered.get(b.id) ?? 0))}}</small>
+    </span>
     <Glyph name="right"/>
   </button>
 </template>

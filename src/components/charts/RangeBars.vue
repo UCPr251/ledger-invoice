@@ -9,6 +9,7 @@ import { stackedSeries } from "@/domain/bills/period.ts"
 const props = defineProps<{ days: BillSummary["byDate"],period:Period,bills:Bill[] }>()
 const l = useLedger()
 const series = computed(() => stackedSeries(props.days,props.period.from,props.period.to,props.bills,l.finance,l.basis==="personal"))
+const axisFormat = new Intl.NumberFormat("zh-CN",{notation:"compact"})
 const labels=["自付","待回款","已收回","其他收入","补贴","报销回款"]
 const colors=["#258673","#dea043","#78c7ad","#557bd0","#9675c8","#70b5e2"]
 const keys=computed(()=>labels.map((label,i)=>({label,i})).filter(({i})=>series.value.data.some(d=>[...d.expense,...d.income][i])))
@@ -42,7 +43,7 @@ const ticks = computed(() => {
     <div class="stack-legend"><small v-for="k in keys" :key="k.i"><i class="dot" :style="{background:colors[k.i]}"/>{{k.label}}</small></div>
     <div class="plot" @mouseleave="hover = undefined">
       <div v-for="n in [4,3,2,1,0]" :key="n" class="gridline">
-        <span>{{ Number((max*n/400).toFixed(2)).toLocaleString('zh-CN',{notation:'compact'}) }}</span>
+        <span>{{ axisFormat.format(Number((max*n/400).toFixed(2))) }}</span>
       </div>
       <div class="points">
         <button v-for="(d,i) in series.data" :key="d.label" :aria-label="d.title+' 支出'+money(d.expenseFen)+' 收入'+money(d.incomeFen)"

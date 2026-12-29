@@ -1,6 +1,6 @@
 {
   "name": "ledger-invoice",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "type": "module",
   "description": "Bookkeeping with linked invoice records for SiYuan (https://b3log.org/siyuan)",
   "author": "UCPr251",

@@ -5,11 +5,13 @@ import { readInvoice, type InvoicePrefill } from "@/services/invoice-flow.ts"
 import { InvoiceMatches } from "@/domain/invoices/duplicates.ts"
 import ProgressFields from "./ProgressFields.vue"
 import {draftProgress,pendingMatches,similarBills,type Candidate} from "@/domain/bills/workflow.ts"
-import type { Bill, BillType, InvoiceMeta, Progress } from "@/domain/model.ts"
+import { uniqueTripForDate } from "@/domain/bills/trip-days.ts"
+import type { Bill, BillType, InvoiceMeta, Progress, Trip } from "@/domain/model.ts"
 import type { InvoiceIndexRow } from "@/storage/normalize.ts"
 import type { BatchEntry } from "@/storage/repository.ts"
 import { addFen, parseYuanToFen } from "@/domain/money/money.ts"
 import DateField from "./DateField.vue"
+import TripField from "./TripField.vue"
 import LedgerSelect from "./LedgerSelect.vue"
 import Sheet from "./Sheet.vue"
 import InvoicePreview from "./InvoicePreview.vue"
@@ -28,6 +30,7 @@ interface Draft {
   type: BillType
   amount: string
   date: string
+  tripId: string
   category: string
   remark: string
 }
@@ -36,7 +39,6 @@ const props = defineProps<{ files: File[] }>()
 const l = useLedger()
 const rows = ref<Draft[]>([])
 const failures = ref<string[]>([])
-const tripId = ref(l.tripId)
 const advice = computed(()=>{
   const earlier:(Candidate & {index:number})[]=[]
   const result = new Map<number,{targets:Bill[],similar:string}>()
@@ -63,6 +65,35 @@ const error = ref("")
 const busy = ref(false)
 const preview = shallowRef<Draft>()
 const selected = computed(() => rows.value.filter(row => row.checked))
+const newBills = computed(() => selected.value.filter(row => !row.target))
+const commonTrip = computed(() => {
+  const first = newBills.value[0]?.tripId
+  return newBills.value.every(row => row.tripId === first) ? first : undefined
+})
+const tripPlaceholder = computed(() => {
+  if (commonTrip.value !== undefined) return "不关联行程"
+  const missing = newBills.value.filter(row => !row.tripId).length
+  return missing ? `已关联 ${newBills.value.length - missing} 笔 · ${missing} 笔未关联` : "已分别选择行程"
+})
+const suggestions = computed(() => {
+  const matches: {row: Draft, trip: Trip}[] = []
+  for (const row of newBills.value) {
+    if (row.tripId) continue
+    const trip = uniqueTripForDate(l.trips, row.date, l.today)
+    if (trip) matches.push({row, trip})
+  }
+  return matches
+})
+const suggestedName = computed(() => {
+  const first = suggestions.value[0]?.trip
+  return first && suggestions.value.every(({trip}) => trip.id === first.id) ? first.name : ""
+})
+function fillMatches() {
+  for (const {row, trip} of suggestions.value) row.tripId = trip.id
+}
+function assignTrip(tripId: string) {
+  for (const row of newBills.value) row.tripId = tripId
+}
 const repeats = computed(() => rows.value.filter(row => row.duplicate).length)
 const linkCount = computed(()=>selected.value.filter(row=>row.target).length)
 const warned = computed(() => selected.value.filter(row => row.duplicate).length)
@@ -79,6 +110,7 @@ const summary = computed(() => {
     } catch (e) { return {problem:"第 " + row.index + " 项 · " + message(e),totals} }
     if (row.target) continue
     if (!row.date) return {problem:"请填写第 " + row.index + " 项的日期",totals}
+    if (row.tripId && !l.tripMap.has(row.tripId)) return {problem:"请重新选择第 " + row.index + " 项的行程",totals}
     if (row.category && !l.categoryMap.has(row.category)) return {problem:"请重新选择第 " + row.index + " 项的类别",totals}
   }
   return {problem:"",totals}
@@ -100,7 +132,7 @@ onMounted(async () => {
       rows.value.push({
         index, source, invoice, info, group, type:"expense", duplicate:!!existing,
         checked:!existing && !info.multiple, date:info.date, amount:info.amountYuan,
-        category:info.categoryId, remark:info.remark,
+        category:info.categoryId, remark:info.remark, tripId:"",
       })
     } catch (e) {
       failures.value.push("第 " + index + " 项 " + source.name + " · " + message(e))
@@ -118,12 +150,11 @@ async function save() {
   error.value = ""
   try {
     if (l.error) throw new Error(l.error)
-    if (tripId.value && !l.tripOptions[tripId.value]) throw new Error("行程已移除，请重新选择")
     const entries: BatchEntry[] = selected.value.map(row => ({
       source:row.source, invoice:row.invoice, previous:row.group.previous, progress:row.type==="expense" ? row.group.progress : null,
       original:row.target,
       bill: row.target ?? {
-        ...(tripId.value?{tripId:tripId.value}:{}),
+        ...(row.tripId ? {tripId:row.tripId} : {}),
         id:crypto.randomUUID(), type:row.type, date:row.date, amountFen:parseYuanToFen(row.amount),
         categoryId:row.category, categorySource:row.category === row.info.categoryId ? row.info.categorySource : "manual",
         remark:row.remark.trim(), invoiceId:row.invoice.id,
@@ -146,7 +177,19 @@ async function save() {
       <button class="link" :disabled="busy || reading" @click="choose(true)">只选新票</button>
       <button class="link" :disabled="busy || reading" @click="choose(false)">清空选择</button>
     </div>
-    <div v-if="l.features.trips" class="field">新增账单统一归入<LedgerSelect v-model="tripId" label="批量所属行程" placeholder="不关联行程" :options="l.tripOptions"/></div>
+    <div v-if="l.features.trips && !reading && newBills.length" class="field trip-field" :inert="busy">
+      <div class="line trip-caption">
+        <span>统一指定行程 · {{ newBills.length }} 笔</span>
+        <button v-if="suggestions.length" class="trip-fill" type="button" title="只填入已勾选、未选行程且日期唯一匹配的新账单" @click="fillMatches">
+          <Glyph name="trips"/><span>{{ suggestedName ? '填入 '+suggestedName : '按日期填入' }}</span> {{ suggestions.length }} 笔
+        </button>
+      </div>
+      <div class="line">
+        <LedgerSelect :model-value="commonTrip ?? ''" label="批量所属行程" :options="l.tripOptions"
+          :placeholder="tripPlaceholder" @update:model-value="assignTrip"/>
+        <button v-if="commonTrip === undefined" class="link" @click="assignTrip('')">清除行程</button>
+      </div>
+    </div>
     <div v-for="failure in failures" :key="failure" class="error">{{ failure }}</div>
     <article v-for="row in rows" :key="row.index" class="review-row" :class="{skip: !row.checked}" :inert="busy">
       <div class="review-head line">
@@ -172,6 +215,7 @@ async function save() {
         </div>
         <input v-model="row.remark" class="review-note" placeholder="备注" aria-label="备注">
       </div>
+      <TripField v-if="!row.target" v-model="row.tripId" :date="row.date" :label="'第 '+row.index+' 笔所属行程'"/>
       <div v-if="!row.target && advice.get(row.index)?.targets.length" class="hint match-list">
         <b>可补到已有账单</b>
         <button v-for="b in advice.get(row.index)?.targets" :key="b.id" class="link" @click="row.target=b; row.checked=true">

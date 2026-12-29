@@ -357,6 +357,20 @@ describe("categories and rules", () => {
     assert.deepEqual((await repo.loadSettings()).value,{basis:"cash",budgetFen:null,invoiceDate:"issue",allowance:{autoIncome:true,rates:[{name:"差旅补贴",dailyFen:8000}]}})
   })
 
+  it("merges concurrent settings changes and recovers after a rejected write", async () => {
+    const repo = new LedgerRepository(new MemoryStorage())
+    await Promise.all([
+      repo.saveSettings({basis:"personal"}),
+      assert.rejects(repo.saveSettings({budgetFen:-1}), MoneyError),
+      repo.saveSettings({budgetFen:40000}),
+      repo.saveSettings({invoiceDate:"issue"}),
+    ])
+    const {value} = await repo.loadSettings()
+    assert.equal(value.basis,"personal")
+    assert.equal(value.budgetFen,40000)
+    assert.equal(value.invoiceDate,"issue")
+  })
+
   it("replaces settings, icons and rules as whole files", async () => {
     const repo = new LedgerRepository(new MemoryStorage())
     await repo.saveSettings({ budgetFen: 0 })
