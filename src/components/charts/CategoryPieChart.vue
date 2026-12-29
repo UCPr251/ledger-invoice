@@ -9,6 +9,7 @@ function choose(id:string) {
 }
 const props = defineProps<{ items: BillSummary["byCategory"], total: number, income?: number, interactive?:boolean }>()
 const showIncome = ref(false)
+const active = ref<string>()
 const isIncome = computed(() => !!props.income && (!props.total || showIncome.value))
 const sum = computed(() => isIncome.value ? props.income! : props.total)
 const colors = ["#189978","#6087e1","#edaf52","#9879d8","#e27c71","#56b8c7","#b2bc7c","#8c97ab"]
@@ -33,23 +34,27 @@ const slices = computed(() => {
     </header>
     <div class="pie-body">
       <div class="ring" :class="{interactive}">
-        <svg viewBox="0 0 100 100" class="segments">
+        <svg viewBox="0 0 100 100" class="segments" aria-hidden="true">
           <circle v-if="!sum" cx="50" cy="50" r="42" stroke="var(--line)"/>
           <circle v-for="s in slices" :key="s.id" cx="50" cy="50" r="42" pathLength="100" transform="rotate(-90 50 50)"
             :stroke="s.color" :stroke-dasharray="s.share+' '+(100-s.share)" :stroke-dashoffset="-s.start"
-            :role="interactive ? 'button' : undefined" :tabindex="interactive ? 0 : undefined" :aria-label="s.name+' '+s.percent"
-            @click="choose(s.id)" @keydown.enter.prevent="choose(s.id)" @keydown.space.prevent="choose(s.id)">
+            :class="{active: active === s.id}" @pointerenter="active = s.id" @pointerleave="active = undefined"
+            @click="interactive && choose(s.id)">
             <title>{{ s.name }} · {{ s.amount }} · {{ s.percent }}</title>
           </circle>
         </svg>
         <div><small>{{ isIncome ? '总收入' : '总支出' }}</small><b>{{ money(sum) }}</b></div>
       </div>
       <div v-if="sum" class="pie-list">
-        <div v-for="s in slices" :key="s.id" :title="s.name+' '+s.amount" :class="{clickable:interactive}" @click="choose(s.id)">
+        <component :is="interactive ? 'button' : 'div'" v-for="s in slices" :key="s.id"
+          class="slice" :class="{active: active === s.id}" :title="s.name+' '+s.amount"
+          :aria-label="interactive ? '筛选'+s.name+' '+s.amount+' '+s.percent : undefined"
+          @pointerenter="active = s.id" @pointerleave="active = undefined"
+          @focus="active = s.id" @blur="active = undefined" @click="interactive && choose(s.id)">
           <i class="dot" :style="{background:s.color}"/><span>{{ s.name }}</span><b>{{ s.amount }}</b><small>{{ s.percent }}</small>
-        </div>
+        </component>
       </div>
-      <small v-else>暂无支出记录</small>
+      <small v-else>暂无计入统计的支出</small>
     </div>
   </section>
 </template>

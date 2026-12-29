@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,ref,shallowRef} from "vue"
+import {computed,ref,shallowRef,watch} from "vue"
 import {message,money,useLedger} from "@/app/ledger.ts"
 import {stages} from "@/domain/bills/workflow.ts"
 import {nextDate,validDate} from "@/domain/bills/dates.ts"
@@ -9,6 +9,7 @@ import {byDeparture,planAllowances,tripDays,tripLabel,tripRoute,tripSpan} from "
 import {nextPeriod,periodText} from "@/domain/bills/claim-period.ts"
 import {pendingCosts,planClaimTrips} from "@/domain/bills/claim-costs.ts"
 import type {Claim,Trip} from "@/domain/model.ts"
+import BasisSwitch from "@/components/BasisSwitch.vue"
 import Sheet from "@/components/Sheet.vue"
 import DateField from "@/components/DateField.vue"
 import Glyph from "@/components/Glyph.vue"
@@ -57,6 +58,9 @@ const previews=computed(()=>Object.fromEntries(l.trips.map(t=>{
   }
   return [t.id,{...preview([t]),claims,amounts,periods,until,next,resume,editable}]
 })))
+watch(() => l.claiming, enabled => {
+  if (!enabled && merging.value) toggleMerge()
+})
 function toggleMerge() {
   checked.value=[]
   merging.value=!merging.value
@@ -102,8 +106,10 @@ async function save() {
 }
 </script>
 <template>
-  <div class="line trip-toolbar">
-    <h1>出差行程</h1>
+  <header class="line page-heading"><h1>出差行程</h1><BasisSwitch/></header>
+  <div v-if="l.trips.length" class="line trip-toolbar">
+    <button v-if="l.tripId" class="link" @click="l.tripId=''; search=''"><Glyph name="left"/>全部行程</button>
+    <label v-else class="search"><Glyph name="search"/><input v-model="search" type="search" placeholder="搜索行程" title="按名称、路线、项目或日期搜索" aria-label="搜索行程"></label>
     <div class="actions">
       <button v-if="l.claiming && l.trips.length>1 && !l.tripId" :aria-pressed="merging" @click="toggleMerge">
         <Glyph :name="merging?'close':'claims'"/>{{merging?'取消多选':'合并报销'}}
@@ -111,8 +117,6 @@ async function save() {
       <button v-if="!merging" class="primary" @click="edit()"><Glyph name="plus"/>新建行程</button>
     </div>
   </div>
-  <button v-if="l.tripId" class="link" @click="l.tripId='';search=''"><Glyph name="left"/>全部行程</button>
-  <label v-else-if="l.trips.length" class="search route-search"><Glyph name="search"/><input v-model="search" type="search" placeholder="搜索行程、路线或项目" aria-label="搜索行程"></label>
   <div v-if="merging" class="trip-batch">
     <div class="grow">
       <b>已选 {{selected.length}} 个行程 · {{summary.days}} 天</b>
@@ -122,8 +126,12 @@ async function save() {
     </div>
     <button class="primary" :disabled="selected.length<2" @click="merge">合并报销 · {{selected.length}}</button>
   </div>
-  <div v-if="!rows.length" class="card empty"><Glyph name="trips"/>{{ search ? '没有符合条件的行程' : '创建行程后，记账或批量挂票时可把费用归入同一次出差。' }}</div>
-  <div class="work-cards">
+  <div v-if="!rows.length" class="card empty">
+    <Glyph name="trips"/>
+    <template v-if="l.trips.length">没有符合条件的行程<button @click="search=''; l.tripId=''">清除筛选</button></template>
+    <template v-else>创建行程后，记账时即可归集同一次出差的费用。<button class="primary" @click="edit()">新建行程</button></template>
+  </div>
+  <div v-else class="work-cards">
     <article v-for="r in rows" :key="r.trip.id" class="card stack trip-card" :class="{chosen:merging && checked.includes(r.trip.id)}">
       <header class="line">
         <label class="grow line">
@@ -131,7 +139,7 @@ async function save() {
           <span class="grow">
             <span class="trip-title">
               <strong>{{ r.trip.name }}</strong>
-              <span v-if="!r.trip.to" class="tag" :class="{paid:ongoing(r.trip)}"><Glyph name="clock"/>{{ongoing(r.trip)?'进行中':'待出发'}}</span>
+              <span v-if="!r.trip.to" class="tag" :class="{positive:ongoing(r.trip)}"><Glyph name="clock"/>{{ongoing(r.trip)?'进行中':'待出发'}}</span>
             </span>
             <span v-if="tripRoute(r.trip)" class="trip-route">{{tripRoute(r.trip)}}</span>
             <small v-if="upcoming(r.trip)">{{r.trip.from}} 出发 · 返回日未定</small>
@@ -143,7 +151,7 @@ async function save() {
       </header>
       <small v-if="r.trip.note">{{ r.trip.note }}</small>
       <div class="work-figures">
-        <div>{{l.basis==='personal'?'个人支出':'支出'}}<b>{{ money(r.expense) }}</b></div><div>收入<b class="income">{{ money(r.income) }}</b></div>
+        <div>{{l.basis==='personal'?'个人支出':'支出'}}<b>{{ money(r.expense) }}</b></div><div>{{l.basis==='personal'?'个人收入':'收入'}}<b class="income">{{ money(r.income) }}</b></div>
         <template v-if="l.claiming && !upcoming(r.trip) && (previews[r.trip.id].total || !previews[r.trip.id].claims.length)">
           <div>待申请差补<b>{{money(previews[r.trip.id].allowance)}}</b></div>
           <div>预计报销含差补<b>{{money(previews[r.trip.id].total)}}</b></div>
@@ -151,14 +159,17 @@ async function save() {
       </div>
       <div v-if="l.claiming && !merging" class="trip-claims">
         <div v-if="previews[r.trip.id].claims.length" class="trip-progress">
-          <span>待提交 {{money(addFen(previews[r.trip.id].amounts.draft,previews[r.trip.id].amounts.returned))}}</span>
+          <span>待提交 {{money(previews[r.trip.id].amounts.draft)}}</span>
           <span>已提交 {{money(previews[r.trip.id].amounts.submitted)}}</span>
+          <span v-if="previews[r.trip.id].amounts.returned" class="returned">已退回 {{money(previews[r.trip.id].amounts.returned)}}</span>
           <span>已到账 {{money(previews[r.trip.id].amounts.paid)}}</span>
         </div>
         <small v-if="previews[r.trip.id].claims.length">关联报销单 · {{previews[r.trip.id].claims.length}} 单 · 仅列本行程金额</small>
-        <button v-for="c in previews[r.trip.id].claims" :key="c.id" class="link" @click="l.showClaim(c.id)">
-          <Glyph name="claims"/><span>{{c.name}}<small v-if="previews[r.trip.id].periods.has(c.id)">{{previews[r.trip.id].periods.get(c.id)}}</small></span><b>{{money(l.contributions.get(c.id)?.get(r.trip.id)?.[c.state==='paid'?'paidFen':'requestedFen'] ?? 0)}}</b>
-          <span class="tag" :class="{paid:c.state==='paid'}">{{stages[c.state]}}</span> <Glyph name="right"/>
+        <button v-for="c in previews[r.trip.id].claims" :key="c.id" class="link trip-claim" @click="l.showClaim(c.id)">
+          <Glyph name="claims"/><span>{{c.name}}</span>
+          <b>{{money(l.contributions.get(c.id)?.get(r.trip.id)?.[c.state==='paid'?'paidFen':'requestedFen'] ?? 0)}}</b>
+          <span class="tag" :data-stage="c.state">{{stages[c.state]}}</span><Glyph name="right"/>
+          <small v-if="previews[r.trip.id].periods.has(c.id)">{{previews[r.trip.id].periods.get(c.id)}}</small>
         </button>
         <template v-for="c in previews[r.trip.id].claims" :key="'topup-'+c.id">
           <button v-if="c.state==='draft' && l.additions.get(c.id)?.count" class="link" @click="l.claimEditor={original:c,review:true}">

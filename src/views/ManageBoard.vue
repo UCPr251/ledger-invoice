@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue"
+import { ref, watch } from "vue"
 import FeatureBoard from "./FeatureBoard.vue"
 import CategoryBoard from "./CategoryBoard.vue"
 import IconLibrary from "./IconLibrary.vue"
@@ -8,15 +8,24 @@ import DataBoard from "./DataBoard.vue"
 import Glyph from "@/components/Glyph.vue"
 import { useLedger } from "@/app/ledger.ts"
 const l = useLedger()
-const tabs = ["功能","类别","识别规则","图标库","数据"]
-const tab = ref(0)
+const tabs = { features: "功能", categories: "类别", rules: "识别规则", icons: "图标库", data: "数据" }
+const tab = ref<keyof typeof tabs>("features")
+watch(() => l.features.invoices, enabled => {
+  if (!enabled && tab.value === "rules") tab.value = "features"
+})
 </script>
 <template>
-  <div class="line"><h1>账本管理</h1><button class="bare" @click="l.refresh().then(() => !l.error && l.notify('已重新读取账本'))"><Glyph name="refresh"/>刷新数据</button></div>
-  <div class="switches settings-tabs"><button v-for="(s,i) in tabs" :key="s" :disabled="i===2 && !l.features.invoices" :aria-pressed="tab === i" @click="tab = i">{{ s }}</button></div>
-  <FeatureBoard v-if="tab===0"/>
-  <CategoryBoard v-else-if="tab===1"/>
-  <TryMatch v-else-if="tab===2 && l.features.invoices"/>
-  <IconLibrary v-else-if="tab===3"/>
+  <header class="line page-heading management">
+    <h1>账本管理</h1>
+    <div class="switches settings-tabs" role="group" aria-label="管理项目">
+      <button v-for="(label, key) in tabs" :key="key" :disabled="key === 'rules' && !l.features.invoices"
+        :aria-pressed="tab === key" @click="tab = key">{{ label }}</button>
+    </div>
+    <button class="bare" @click="l.refresh().then(() => !l.error && l.notify('已重新读取账本'))"><Glyph name="refresh"/>刷新数据</button>
+  </header>
+  <FeatureBoard v-if="tab === 'features'"/>
+  <CategoryBoard v-else-if="tab === 'categories'"/>
+  <TryMatch v-else-if="tab === 'rules'"/>
+  <IconLibrary v-else-if="tab === 'icons'"/>
   <DataBoard v-else/>
 </template>

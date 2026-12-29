@@ -38,7 +38,7 @@ const span=computed(()=>tripSpan(preview.value.routes))
 </script>
 <template>
   <Sheet title="关联行程" class="trip-selector" @close="emit('close')">
-    <label v-if="l.trips.length>4" class="search"><Glyph name="search"/><input type="search" v-model="query" placeholder="搜索行程、路线或项目"></label>
+    <label v-if="l.trips.length>4" class="search"><Glyph name="search"/><input type="search" v-model="query" aria-label="搜索行程" placeholder="搜索行程、路线或项目"></label>
     <div class="line trip-tally">
       <div aria-live="polite">
         <b>已选 {{selection.length}} 个 · 覆盖 {{span.days}} 天</b>

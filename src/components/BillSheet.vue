@@ -300,11 +300,11 @@ async function remove() {
           <button v-if="file" class="link" :disabled="busy" @click="preview = true">预览</button>
           <button class="link" aria-label="更换发票" :disabled="busy || locked" @click="fileInput?.click()">更换<span>发票</span></button>
           <button class="link danger" aria-label="移除发票" :disabled="busy || locked" @click="detach">移除<span>发票</span></button>
-          <span v-if="claim" class="tag">{{stages[claim.state]}}</span>
+          <span v-if="claim" class="tag" :data-stage="claim.state">{{stages[claim.state]}}</span>
           <ProgressFields v-else-if="type==='expense' && !blocked" v-model="draftStatus" :key="invoiceId" inline/>
         </div>
         <small v-if="!blocked && snapshot?.progress?.state==='paid'">要修改金额或更换发票，请先撤销到账并保存。</small>
-        <InvoiceClaimLink v-if="claim" :id="invoiceId"/>
+        <InvoiceClaimLink v-if="claim" :id="invoiceId" hide-stage/>
         <button v-if="!bill && !target && !blocked" class="link" :disabled="busy" @click="splitting = true; error = ''">按明细拆开</button><small v-if="!bill && !target && !blocked && attachments.length">普通附件将保存在首笔明细。</small>
       </div>
       <button v-else class="drop" :disabled="busy || locked" @click="fileInput?.click()"><Glyph name="link"/>添加发票 <small>PDF、PNG、JPG</small></button>

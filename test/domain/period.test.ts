@@ -1,7 +1,25 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { periodSeries, sortBills } from "../../src/domain/bills/period.ts"
+import { monthRange, shiftMonth } from "../../src/domain/bills/dates.ts"
 import type { Bill } from "../../src/domain/model.ts"
+
+describe("shared month navigation and filter presets", () => {
+  it("moves across December and January", () => {
+    assert.equal(shiftMonth("2026-12", 1), "2027-01")
+    assert.equal(shiftMonth("2027-01", -1), "2026-12")
+  })
+
+  it("includes the last day of short months", () => {
+    assert.deepEqual(monthRange(shiftMonth("2024-03", -1)), { from: "2024-02-01", to: "2024-02-29" })
+    assert.deepEqual(monthRange(shiftMonth("2025-01", 1)), { from: "2025-02-01", to: "2025-02-28" })
+  })
+
+  it("keeps the year within the date picker's range", () => {
+    assert.equal(shiftMonth("1000-01", -1), "1000-01")
+    assert.equal(shiftMonth("9999-12", 1), "9999-12")
+  })
+})
 
 describe("bill list order and period charts", () => {
   it("orders globally and retains the latest date for amount ties without mutating the input", () => {

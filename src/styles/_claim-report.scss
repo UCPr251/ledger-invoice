@@ -2,7 +2,6 @@
   .claim-list-title b { color:var(--primary); }
   .claim-filter {
     display:grid; grid-template-columns:minmax(0,1fr) min(38%,200px); gap:10px;
-    input[type=search] { box-sizing:border-box; }
   }
   .claim-list {
     article { display:flex; flex-direction:column; padding:0; overflow:hidden; }
@@ -20,13 +19,19 @@
   .claim-duplicate { display:flex; gap:14px; flex-wrap:wrap; align-items:center; grid-column:1/-1; }
   .claim-duplicate span { flex:1 1 220px; }
   .claim-duplicate button { color:var(--warn); border:1px solid currentColor; background:transparent; }
-  @container ledger (min-width:761px) {
+  @container ledger (min-width: 600px) {
     .work-cards.claim-list { grid-template-columns:minmax(0,1fr); gap:12px; }
-    .claim-list article { flex-direction:row; align-items:stretch; }
-    .claim-list .claim-open { display:grid; grid-template-columns:1fr minmax(200px,40%); gap:16px; align-items:center; }
+    .claim-list .claim-open { display:grid; grid-template-columns:minmax(0,1fr) 220px; gap:16px; align-items:center; }
     .claim-list .claim-open .line { justify-content:flex-start; }
     .claim-list .claim-values { text-align:right; margin:0; }
-    .claim-list footer { padding:0 0 0 var(--pad); margin:var(--pad) var(--pad) var(--pad) 0; border:0; border-left:1px solid var(--line); flex-wrap:wrap; justify-content:flex-end; }
+    .claim-list footer { justify-content:flex-end; }
+  }
+  @container ledger (min-width: 980px) {
+    .claim-list article { flex-direction:row; align-items:stretch; }
+    .claim-list footer {
+      width: 326px; padding:0 0 0 var(--pad); margin:var(--pad) var(--pad) var(--pad) 0;
+      border:0; border-left:1px solid var(--line);
+    }
   }
   .claim-detail {
     display:grid; align-items:start; grid-template-columns:minmax(0,1fr) minmax(0,1.26fr);
@@ -85,7 +90,7 @@
     display:flex; width:100%; align-items:center; gap:7px; padding:9px 10px; flex:none;
     border:0; border-radius:10px; background:var(--tint); color:var(--primary);
     white-space:normal; overflow-wrap:anywhere; font-size:13px; text-align:left;
-    span:last-of-type { flex:none; }
+    .tag { flex:none; }
     small { display:block; font-size:12px; color:inherit; }
     .li-glyph { width:16px; }
   }

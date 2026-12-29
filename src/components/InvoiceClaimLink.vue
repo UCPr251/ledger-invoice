@@ -4,7 +4,7 @@ import {money,useLedger} from "@/app/ledger.ts"
 import {stages} from "@/domain/bills/workflow.ts"
 import Glyph from "./Glyph.vue"
 
-const props=defineProps<{id:string,bare?:boolean}>()
+const props=defineProps<{id:string,bare?:boolean,hideStage?:boolean}>()
 const emit=defineEmits<{open:[]}>()
 const l=useLedger()
 const claim=computed(()=>l.claiming ? (props.bare ? l.expenseClaims : l.claimMap).get(props.id) : undefined)
@@ -22,7 +22,7 @@ function open() {
     <span class="grow">关联报销单 · <b>{{claim.name}}</b>
       <small v-if="!canOpen">申请 {{money(claim.requestedFen)}}{{claim.paidOn?' · '+claim.paidOn+' 到账':''}}</small>
     </span>
-    <span>{{stages[claim.state]}}</span>
+    <span v-if="!hideStage" class="tag" :data-stage="claim.state">{{stages[claim.state]}}</span>
     <Glyph v-if="canOpen" name="right"/>
   </component>
 </template>

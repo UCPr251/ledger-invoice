@@ -66,6 +66,7 @@ function move(i:number, step:number) {
   <section class="card stack">
     <header class="line"><h2>全局规则</h2><button class="primary" @click="edit()"><Glyph name="plus"/>添加规则</button></header>
     <small>从上往下匹配启用的全局规则，再试类别正则和类别名称。类别正则优先参考票面收费项目，再用全文细分。没有匹配时保持未分类。</small>
+    <small v-if="!l.rules.length">尚未添加全局规则，当前使用类别正则和类别名称匹配。</small>
     <p v-if="error && !draft" class="error" role="alert">{{ error }}</p>
     <div v-for="(rule,i) in l.rules" :key="rule.id" class="line rule">
       <button class="rule-name" @click="edit(rule)">

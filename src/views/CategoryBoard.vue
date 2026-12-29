@@ -104,7 +104,10 @@ async function persist(remove = false) {
         <button class="node" @click="open(c.parentId,c)"><IconMark :icon="c.icon" :custom-icons="l.icons"/><span>{{ c.name }}</span><Glyph name="edit"/></button>
         <button class="link" :aria-label="'为'+c.name+'添加子级'" @click="open(c.id)"><Glyph name="plus"/>子级</button>
       </div>
-      <p v-if="!tree.length" class="empty">没有符合条件的类别</p>
+      <div v-if="!tree.length" class="empty">
+        <template v-if="query">没有符合条件的类别<button @click="query = ''">清除筛选</button></template>
+        <template v-else>还没有类别</template>
+      </div>
     </div>
   </section>
   <Sheet v-if="draft" :title="existing ? '编辑类别' : '添加类别'" :busy="busy" @close="draft = undefined">

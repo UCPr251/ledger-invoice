@@ -7,10 +7,10 @@ import type {Progress} from "@/domain/model.ts"
 import ProgressFields from "@/components/ProgressFields.vue"
 import { invoiceGroups, sumGroups } from "@/domain/invoices/register.ts"
 import InvoiceExportSheet from "@/components/InvoiceExportSheet.vue"
-import LedgerSelect from "@/components/LedgerSelect.vue"
+import { searchBills } from "@/domain/bills/query.ts"
 import BillRows from "@/components/BillRows.vue"
 import InvoiceClaimLink from "@/components/InvoiceClaimLink.vue"
-import RangeFilter from "@/components/RangeFilter.vue"
+import RecordFilters from "@/components/RecordFilters.vue"
 import Sheet from "@/components/Sheet.vue"
 import Glyph from "@/components/Glyph.vue"
 import InvoicePreview from "@/components/InvoicePreview.vue"
@@ -18,15 +18,24 @@ import type { InvoiceIndexRow } from "@/storage/normalize.ts"
 
 const l = useLedger()
 const preview = ref<InvoiceIndexRow>()
-const states={outstanding:"全部未到账",...stages,none:"不报销"}
 const text = ref(""), error = ref("")
 const selected = ref<string[]>([])
 const pendingChange=ref<{rows:InvoiceIndexRow[],progress:Progress|null}>()
 const exporting = ref(false), busy = ref(false)
-const tab = ref<"list"|"missing">("list")
+const showMissing = ref(false)
+const missingText = ref("")
+watch(() => l.matching, enabled => {
+  if (!enabled) showMissing.value = false
+})
+function reset() {
+  l.navigate("invoices")
+  text.value = missingText.value = ""
+}
 const filename=computed(()=>[l.tripOptions[l.tripId] || "invoices",l.period.from || "start",l.period.to || "end"].join("-"))
 const scoped = computed(()=>l.tripId ? l.bills.filter(b=>b.tripId===l.tripId) : l.bills)
 const missing = computed(()=>scoped.value.filter(b=>b.needsInvoice && !b.invoiceId && b.date>=l.period.from && (!l.period.to || b.date<=l.period.to)))
+const pendingBills = computed(() => missingText.value.trim()
+  ? searchBills(missing.value, l.categories, [], { text: missingText.value }) : missing.value)
 const rows = computed(() => invoiceGroups(scoped.value, l.invoices, l.period, l.status, text.value,l.claimMap))
 const ids = computed(() => rows.value.map(g => g.invoice.id))
 const chosen = computed(() => {
@@ -71,24 +80,27 @@ async function confirmChange() {
 }
 </script>
 <template>
-  <div class="line"><h1>发票</h1><button class="bare" @click="l.navigate('invoices'); text = ''"><Glyph name="refresh"/>重置筛选</button></div>
-  <div v-if="l.matching" class="switches work-tabs">
-    <button :aria-pressed="tab==='list'" @click="tab='list'">发票</button>
-    <button :aria-pressed="tab==='missing'" @click="tab='missing'">待补票 {{ missing.length }}</button>
-  </div>
+  <header class="line page-heading">
+    <h1 v-if="l.matching" class="invoice-tabs" :aria-label="showMissing ? '待补票' : '发票'">
+      <button :aria-pressed="!showMissing" @click="showMissing = false">发票</button>
+      <button :aria-pressed="showMissing" @click="showMissing = true">待补票 <span>{{ missing.length }}</span></button>
+    </h1>
+    <h1 v-else>发票</h1>
+  </header>
   <section class="card stack">
-    <div v-if="l.features.trips" class="trip-select"><LedgerSelect v-model="l.tripId" label="筛选行程" placeholder="全部行程" :options="l.tripOptions"/></div>
-    <RangeFilter/>
-    <div v-if="tab!=='missing'" class="range">
-      <LedgerSelect :model-value="l.status==='all'?'':l.status" label="筛选报销进度" placeholder="全部进度" :options="states" @update:model-value="l.status=($event || 'all') as typeof l.status"/>
-      <label class="search"><Glyph name="search"/><input v-model="text" type="search" aria-label="搜索发票" placeholder="文件名、发票号码或账单备注"></label>
-    </div>
-    <small v-if="tab==='missing'">点击账单补票，或使用「挂票记账」识别后选择待补票记录。</small>
-    <small v-else>按账单日期筛选，同一张发票只列一次。金额为筛选内的账单合计。{{l.claiming ? "已关联报销单的票由报销单统一更新状态。" : ""}}</small>
+    <RecordFilters :hide-progress="showMissing" @reset="reset">
+      <input v-if="showMissing" v-model="missingText" type="search" aria-label="搜索待补票账单" placeholder="账单备注或类别">
+      <input v-else v-model="text" type="search" aria-label="搜索发票" placeholder="文件名、发票号码或账单备注">
+    </RecordFilters>
+    <small v-if="showMissing">点击账单补票，或使用「挂票记账」识别后选择待补票记录。</small>
+    <small v-else>每张发票只列一次，金额按所选日期内的账单合计。{{l.claiming ? "已关联的发票随报销单更新进度。" : ""}}</small>
   </section>
-  <section v-if="tab==='missing' && l.matching" class="card records">
-    <BillRows :bills="missing" full-date/>
-    <div v-if="!missing.length" class="empty">没有待补票账单</div>
+  <section v-if="showMissing" class="card records">
+    <BillRows :bills="pendingBills" full-date/>
+    <div v-if="!pendingBills.length" class="empty"><Glyph name="invoices"/>
+      <template v-if="l.tripId || l.period.from || l.period.to || missingText">没有符合条件的待补票账单<button @click="reset">清除筛选</button></template>
+      <template v-else>没有待补票账单</template>
+    </div>
   </section>
   <section v-else-if="rows.length" class="card invoice-list">
     <div class="batch">
@@ -108,13 +120,13 @@ async function confirmChange() {
         </div>
         <div class="line">
           <small>{{ invoice.invoiceNumber || (invoice.mime === 'application/pdf' ? 'PDF' : '图片') }} · {{ bills.length }} 笔</small>
-          <span v-if="l.claimMap.has(invoice.id)" class="tag" :class="{paid:l.claimMap.get(invoice.id)?.state==='paid'}">{{stages[l.claimMap.get(invoice.id)!.state]}}</span>
-          <span v-else-if="!expenseIds.has(invoice.id)" class="tag">不报销</span>
-          <button v-else class="tag" :class="{paid:invoice.progress?.state==='paid'}" :aria-label="'修改报销进度 '+invoice.fileName" @click="change([invoice])">
+          <span v-if="l.claimMap.has(invoice.id)" class="tag" :data-stage="l.claimMap.get(invoice.id)?.state">{{stages[l.claimMap.get(invoice.id)!.state]}}</span>
+          <span v-else-if="!expenseIds.has(invoice.id)" class="tag" data-stage="none">不报销</span>
+          <button v-else class="tag" :data-stage="invoice.progress?.state || 'none'" :aria-label="'修改报销进度 '+invoice.fileName" @click="change([invoice])">
             {{invoice.progress ? stages[invoice.progress.state] : '不报销'}}<Glyph name="edit"/>
           </button>
         </div>
-        <InvoiceClaimLink v-if="l.claiming && l.claimMap.has(invoice.id)" :id="invoice.id"/>
+        <InvoiceClaimLink v-if="l.claiming && l.claimMap.has(invoice.id)" :id="invoice.id" hide-stage/>
         <button v-for="b in bills" :key="b.id" class="ref-line" @click="l.edit(b)">
           <span>{{ b.date }} · {{ l.categoryMap.get(b.categoryId)?.name || '未分类' }} {{ b.remark }}</span>
           <span>{{ money(b.amountFen) }}</span><Glyph name="right"/>
@@ -122,9 +134,11 @@ async function confirmChange() {
       </div>
     </article>
   </section>
-  <div v-else class="card empty"><Glyph name="invoices"/>{{ l.invoices.length ? '没有符合条件的发票' : '用「挂票记账」导入第一张发票' }}</div>
+  <div v-else class="card empty"><Glyph name="invoices"/>{{ l.invoices.length ? '没有符合条件的发票' : '用「挂票记账」导入第一张发票' }}
+    <button v-if="l.invoices.length" @click="reset">清除筛选</button>
+  </div>
   <InvoicePreview v-if="preview" :file="preview" @close="preview = undefined"/>
-  <Sheet v-if="pendingChange" title="修改报销状态" :busy="busy" @close="pendingChange = undefined">
+  <Sheet v-if="pendingChange" title="修改报销进度" :busy="busy" @close="pendingChange = undefined">
     <small>修改 {{pendingChange.rows.length}} 张独立发票，同一张票的所有账单共用进度。</small>
     <ProgressFields v-model="pendingChange.progress" :multiple="pendingChange.rows.length>1"/>
     <p v-if="pendingChange.rows.length>1" class="warn">批量操作会替换原进度、日期及备注。选择已到账将按每张票对应支出全额回款，部分到账请单独修改。</p>

@@ -16,12 +16,10 @@
     &[aria-checked=true] i { transform:translateX(18px); }
     &:enabled:hover {box-shadow:0 0 0 4px var(--tint);}
   }
-  .work-tabs { width:fit-content; }
-  .trip-select {width:min(100%,280px);}
   .work-cards {
     display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr)); gap:var(--gap);
     h2, small { overflow-wrap:anywhere; }
-    .card {justify-content:space-between;}
+    .trip-card .work-links {margin-top:auto;}
   }
   .work-figures {
     display:grid; grid-template-columns:1fr 1fr; padding:14px; gap:12px; border-radius:12px;
@@ -50,26 +48,10 @@
   .review-fields.linked .progress-fields {width:min(100%,340px);}
   .review-row [inert] {opacity:.55;}
   .field input:disabled {opacity:.5;}
-  .record .tag {flex:none;}
-  .invoice-list .batch {flex-wrap:wrap;}
-}
-@container ledger (max-width: 1030px) {
-  .ledger-invoice-host .ledger {
-    .appbar nav button {gap:4px; padding-inline:5px;}
-    .appbar {gap:12px;}
-    .appbar .brand {max-width:20cqw;}
-    .appbar nav {gap:2px;}
-  }
 }
 @container ledger (max-width:760px) {
   .ledger-invoice-host .ledger {
     .feature {gap:10px; padding:14px 0;}
     .feature.child {margin-left:22px;}
-    .work-tabs, .trip-select {width:100%;}
-    .settings-tabs {gap:2px;}
-    .settings-tabs button {padding-inline:3px;}
-    .invoice-list .batch .actions {gap:4px;}
-    .invoice-list .batch .actions button {padding-inline:6px; font-size:12px;}
-    .appbar .brand {max-width:calc(100% - 116px);}
   }
 }

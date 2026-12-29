@@ -53,7 +53,7 @@ async function persist(remove = false) {
   <section class="card stack">
     <div class="line">
       <label class="search"><Glyph name="search"/><input v-model="query" type="search" aria-label="搜索图标" placeholder="搜索图标"></label>
-      <button class="primary" @click="edit()"><Glyph name="plus"/>新增图标</button>
+      <button class="primary" @click="edit()"><Glyph name="plus"/>添加图标</button>
     </div>
     <small>点击自定义图标即可编辑。内置图标只读。</small>
     <div class="library">
@@ -62,9 +62,9 @@ async function persist(remove = false) {
         <b>{{ item.title || item.name }}</b><small>{{ item.title ? item.name : '编辑' }}</small>
       </button>
     </div>
-    <small v-if="!filtered.length">没有匹配的图标</small>
+    <div v-if="!filtered.length" class="empty">没有匹配的图标<button @click="query = ''">清除筛选</button></div>
   </section>
-  <Sheet v-if="draft" :title="original ? '编辑图标' : '新增图标'" :busy="busy" @close="draft = undefined">
+  <Sheet v-if="draft" :title="original ? '编辑图标' : '添加图标'" :busy="busy" @close="draft = undefined">
     <label class="field">名称<input v-model="draft.name" autofocus></label>
     <label class="field">SVG 源码<textarea v-model="draft.svg" placeholder="粘贴带 viewBox 的 SVG" rows="6" spellcheck="false"/></label>
     <span v-if="preview.ok" class="mark__svg" v-html="preview.svg"/>

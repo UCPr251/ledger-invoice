@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
-import { monthRange } from "@/domain/bills/dates.ts"
+import { monthRange, shiftMonth } from "@/domain/bills/dates.ts"
 import { summarize } from "@/domain/bills/query.ts"
 import {stages} from "@/domain/bills/workflow.ts"
 import {expenseTotal} from "@/domain/bills/accounting.ts"
@@ -17,8 +17,6 @@ import CategoryPieChart from "@/components/charts/CategoryPieChart.vue"
 const l = useLedger()
 const editing = ref(false), saving = ref(false), draft = ref(""), error = ref("")
 const currentMonth = computed(() => l.today.slice(0,7))
-const tipOpen = ref(false)
-const basisTip = computed(() => l.basis === "cash" ? "回款计入到账月" : "回款抵扣原支出")
 const period = computed(() => monthRange(l.month))
 const original = computed(() => l.bills.filter(b => b.date.startsWith(l.month)))
 const bills = computed(() => l.basis === "cash" ? l.visibleBills.filter(b => b.date.startsWith(l.month)) : original.value)
@@ -40,10 +38,7 @@ const outstanding=computed(()=>expenseTotal(l.bills.filter(b=>{
 })))
 const received=computed(()=>expenseTotal(l.finance.refunds.filter(b=>b.date.startsWith(l.month))))
 function move(offset: number) {
-  const [y, m] = l.month.split("-").map(Number)
-  const date = new Date(y, m - 1 + offset, 1)
-  if (date.getFullYear() < 1000 || date.getFullYear() > 9999) return
-  l.month = date.getFullYear() + "-" + String(date.getMonth()+1).padStart(2, "0")
+  l.month = shiftMonth(l.month, offset)
 }
 function openBudget() {
   draft.value = l.budget == null ? "" : formatFen(l.budget)
@@ -66,7 +61,7 @@ async function save(clear = false) {
 </script>
 
 <template>
-  <div class="month-tools line" :class="{'with-basis': l.features.invoices}">
+  <header class="line page-heading month-tools" :class="{'with-basis': l.features.invoices}">
     <div class="actions">
       <button class="square" aria-label="上个月" @click="move(-1)"><Glyph name="left"/></button>
       <h1>
@@ -78,13 +73,8 @@ async function save(clear = false) {
         <span class="month-full">回本月</span><span class="month-short">今</span>
       </button>
     </div>
-    <div v-if="l.features.invoices" class="line basis-header">
-      <BasisSwitch/>
-      <button class="bare square tip-toggle" :aria-label="'统计说明，'+basisTip" :aria-expanded="tipOpen"
-        @click="tipOpen = !tipOpen" @blur="tipOpen = false" @keydown.esc="tipOpen = false"><Glyph name="info"/></button>
-      <small :class="{open:tipOpen}">{{ basisTip }}</small>
-    </div>
-  </div>
+    <BasisSwitch/>
+  </header>
   <div class="overview">
     <section class="hero" :class="{wide:!l.features.invoices}">
       <TripArt/>
@@ -105,7 +95,7 @@ async function save(clear = false) {
       </button>
     </section>
     <section v-if="l.features.invoices" class="card claims">
-      <header class="line"><h2>本月垫付</h2><button class="link" @click="l.navigate('invoices',true)">全部发票<Glyph name="right"/></button></header>
+      <header class="line"><h2>本月垫付</h2><button class="link" @click="l.navigate('invoices',true)">当月发票<Glyph name="right"/></button></header>
       <div class="claim-counts">
         <button v-for="g in counts" :key="g.state" :data-stage="g.state" @click="l.navigate('bills',true,g.state)">
           <span><i class="dot"/>{{g.label}} · {{g.count}} 笔</span>
@@ -117,7 +107,7 @@ async function save(clear = false) {
     <RangeBars :days="summary.byDate" :period="period" :bills="measured"/>
     <CategoryPieChart :items="summary.byCategory" :total="summary.expenseFen"/>
     <section class="card recent">
-      <header class="line"><h2>最近账单</h2><button class="link" @click="l.navigate('bills',true)">全部账单<Glyph name="right"/></button></header>
+      <header class="line"><h2>最近账单</h2><button class="link" @click="l.navigate('bills',true)">当月账单<Glyph name="right"/></button></header>
       <BillRows :bills="bills.slice(0,6)" dated/>
       <div v-if="!bills.length" class="empty"><Glyph name="bills"/>这个月还没有账单<button @click="l.edit()">记第一笔</button></div>
     </section>

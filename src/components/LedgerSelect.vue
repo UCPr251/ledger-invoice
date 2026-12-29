@@ -97,18 +97,17 @@ function choose(index: number) {
 }
 function key(e: KeyboardEvent) {
   if (e.isComposing) return
-  if (e.key === "Tab" || (layer.value && e.key === "Escape")) {
+  if (layer.value && (e.key === "Tab" || e.key === "Escape")) {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation() }
     trigger.value?.focus({preventScroll:true})
     return close()
   }
   if (e.target === search.value && [" ","Home","End"].includes(e.key)) return
-  if (e.key === "Escape" && !layer.value) return
-  if (!["ArrowUp","ArrowDown","Home","End","Enter"," ","Escape"].includes(e.key)) return
+  if (!["ArrowUp","ArrowDown","Home","End","Enter"," "].includes(e.key)) return
   e.preventDefault()
   e.stopPropagation()
-  if (e.key === "Escape") return close()
   if (!layer.value) return void open()
+  if (!choices.value.length) return
   if (e.key === "Enter" || e.key === " ") return choose(active.value)
   const max = choices.value.length - 1
   if (e.key === "Home") active.value = 0
@@ -118,9 +117,9 @@ function key(e: KeyboardEvent) {
 }
 </script>
 <template>
-  <button ref="trigger" type="button" class="li-picker" role="combobox" :aria-label="label"
+  <button ref="trigger" type="button" class="li-picker" :data-selected="model ? true : undefined" role="combobox" :aria-label="label"
     :aria-expanded="!!layer" aria-haspopup="listbox" :aria-controls="layer ? id : undefined"
-    :aria-activedescendant="layer ? id+'-'+active : undefined"
+    :aria-activedescendant="layer && choices.length ? id+'-'+active : undefined"
     @keydown="key" @click="layer ? close() : open()">
     <IconMark v-if="selected?.icon" :icon="selected.icon" :custom-icons="ledger.icons"/>
     <span class="grow">{{ selected?.name ?? placeholder }}</span><Glyph name="down"/>

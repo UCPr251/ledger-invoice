@@ -25,23 +25,23 @@ const outstanding=computed(()=>l.claims.filter(c=>c.state==="submitted").reduce(
 <template>
   <ClaimDetail v-if="selected" :key="selected.id" :claim="selected" @export="exportId=selected.id"/>
   <template v-else>
-    <header class="line claim-list-title">
+    <header class="line page-heading claim-list-title">
       <div><h1>报销单</h1><small v-if="l.claims.length">共 {{l.claims.length}} 单 · 已提交待到账 <b>{{money(outstanding)}}</b></small></div>
       <button class="primary" @click="l.claimEditor={}"><Glyph name="plus"/>新建报销单</button>
     </header>
     <div v-if="l.claims.length" class="claim-filter">
-      <label class="search"><Glyph name="search"/><input v-model="query" type="search" aria-label="搜索报销单" :placeholder="l.features.trips?'搜索报销单、行程或备注':'搜索报销单或备注'"></label>
+      <label class="search"><Glyph name="search"/><input v-model="query" type="search" aria-label="搜索报销单" :placeholder="l.features.trips?'报销单、行程或备注':'报销单或备注'"></label>
       <LedgerSelect v-model="state" label="筛选报销进度" placeholder="全部进度" :options="stages"/>
     </div>
     <div v-if="!records.length" class="card empty"><Glyph name="claims"/>
-      <template v-if="l.claims.length">没有符合条件的报销单</template>
+      <template v-if="l.claims.length">没有符合条件的报销单<button @click="query=''; state=''">清除筛选</button></template>
       <template v-else>暂无报销单。{{l.features.trips?'可在行程卡片上直接生成，也可单独申请无票费用。':'新建后可选择发票、添加差补和无票费用。'}}</template>
     </div>
     <div v-else class="work-cards claim-list">
       <article v-for="c in records" :key="c.id" class="card">
         <button class="claim-open" @click="l.showClaim(c.id)">
           <span>
-            <span class="line"><strong>{{c.name}}</strong><span class="tag" :class="{paid:c.state==='paid'}">{{stages[c.state]}}</span></span>
+            <span class="line"><strong>{{c.name}}</strong><span class="tag" :data-stage="c.state">{{stages[c.state]}}</span></span>
             <small v-if="l.features.trips && c.trips.length===1">{{c.trips[0].period?'本期 ':''}}{{periodText(c.trips[0])}} · {{tripLabel(c.trips[0])}}</small>
             <small v-else-if="l.features.trips && c.trips.length">{{c.trips.length}} 个行程 · 覆盖 {{tripSpan(c.trips).days}} 天 · {{c.trips.map(t=>t.name).join('、')}}</small>
             <small v-if="c.supplementOf?.length" class="trip-route">补报单 · {{c.supplementOf.map(id=>l.claimIndex.byId.get(id)?.name).join('、')}}</small>

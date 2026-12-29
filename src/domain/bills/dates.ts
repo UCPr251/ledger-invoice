@@ -9,9 +9,15 @@ export function localToday(): string {
 
 /** 本地日历的当前月，格式 YYYY-MM */
 export function currentMonthKey(): string {
-  const now = new Date()
-  const month = String(now.getMonth() + 1).padStart(2, "0")
-  return `${now.getFullYear()}-${month}`
+  return localToday().slice(0, 7)
+}
+
+/** 日历月份平移，不受当前日期（如 31 日）影响，越出可显示的四位年份则停在原月 */
+export function shiftMonth(key: string, offset: number) {
+  const [year, month] = key.split("-").map(Number)
+  const date = new Date(year, month - 1 + offset, 1)
+  if (date.getFullYear() < 1000 || date.getFullYear() > 9999) return key
+  return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0")
 }
 
 /** 自然月闭区间的起止日期 */

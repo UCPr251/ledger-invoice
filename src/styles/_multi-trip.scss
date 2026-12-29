@@ -1,6 +1,6 @@
 .ledger-invoice-host .ledger {
   .trip-route { color:var(--primary); font-size:13px; }
-  .trip-toolbar { flex-wrap:wrap; }
+  .trip-toolbar .actions { flex: none; }
   .trip-card {
     .trip-title {display:flex; align-items:center; gap:5px 8px; flex-wrap:wrap;}
     .trip-end {flex:none; font-size:13px; padding:5px 0;}
@@ -15,16 +15,19 @@
     display:grid; gap:4px; background:var(--tint); color:var(--primary); border-radius:12px; padding:14px;
     b {overflow-wrap:anywhere;}
   }
-  .trip-claims .link > span:first-of-type small {display:block; font-size:11px; font-weight:400;}
   .trip-cursor {color:var(--primary);}
   .trip-progress {
     display:flex; gap:4px 12px; flex-wrap:wrap; padding-bottom:8px;
     color:var(--muted); font-size:12px; border-bottom:1px solid var(--line);
+    .returned { color:var(--danger); }
     span:last-child { color:var(--primary); }
   }
   .trip-claims .link { min-width:0; white-space:normal; text-align:left; }
-  .trip-claims .link > b { flex:none; }
-  .trip-claims .link > span:first-of-type { white-space:nowrap; }
+  .trip-claims .link.trip-claim {
+    display: grid; grid-template-columns: auto minmax(0,1fr) auto auto auto; row-gap: 0;
+    > span:first-of-type { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    > small { grid-column: 2 / -1; font-size: 12px; font-weight: 400; }
+  }
   .trip-batch,.claim-topup {
     display:flex; align-items:center; flex-wrap:wrap; gap:8px; flex:none;
     border-radius:13px; background:var(--tint); padding:13px 16px; color:var(--primary);
@@ -153,6 +156,9 @@
     }
   }
   @container ledger (max-width:520px) {
+    .trip-toolbar { gap: 6px; }
+    .trip-toolbar .actions { gap: 6px; }
+    .trip-toolbar .search input { font-size: 13px; }
     .trip-toolbar button,.claim-topup button,.trip-batch button {padding-inline:9px; font-size:13px;}
     .trip-batch,.claim-topup {padding:10px; font-size:13px; gap:6px;}
     .trip-batch .grow {flex-basis:155px;}
@@ -166,4 +172,13 @@
     .allowance-calendar .day-actions {padding:9px;}
     .trip-claims .link {gap:5px; font-size:13px;}
   }
+}
+@container ledger (max-width: 440px) {
+  .ledger-invoice-host .ledger .trip-toolbar {
+    .actions button { padding-inline: 8px; }
+    .actions button:not(.primary) .li-glyph { display: none; }
+  }
+}
+@container ledger (max-width: 350px) {
+  .ledger-invoice-host .ledger .trip-toolbar .actions .li-glyph { display: none; }
 }
