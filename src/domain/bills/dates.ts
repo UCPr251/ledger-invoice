@@ -26,6 +26,12 @@ export function monthRange(monthKey: string): { from: string, to: string } {
 }
 
 export function validDate(date:string) {
+  if (typeof date!=="string") return false
   const time = Date.parse(date + "T00:00:00Z")
   return /^\d{4}-\d\d-\d\d$/.test(date) && Number.isFinite(time) && new Date(time).toISOString().startsWith(date)
+}
+
+/** 已校验的 ISO 日期加一天，不受本地时区和夏令时影响。 */
+export function nextDate(day:string) {
+  return new Date(Date.parse(day)+86400000).toISOString().slice(0,10)
 }

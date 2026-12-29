@@ -6,8 +6,9 @@ import {localToday} from "@/domain/bills/dates.ts"
 import {addFen} from "@/domain/money/money.ts"
 import {sumLines} from "@/domain/bills/allowance.ts"
 import {byDeparture,planAllowances,tripDays,tripLabel,tripRoute,tripSpan} from "@/domain/bills/trip-days.ts"
-import {pendingCosts,sourceClaims} from "@/domain/bills/claim-costs.ts"
-import type {Trip} from "@/domain/model.ts"
+import {nextPeriod,periodText} from "@/domain/bills/claim-period.ts"
+import {pendingCosts,planClaimTrips} from "@/domain/bills/claim-costs.ts"
+import type {Claim,Trip} from "@/domain/model.ts"
 import Sheet from "@/components/Sheet.vue"
 import DateField from "@/components/DateField.vue"
 import Glyph from "@/components/Glyph.vue"
@@ -22,21 +23,28 @@ const selected=computed(()=>{
   return l.trips.filter(t=>ids.has(t.id)).sort(byDeparture)
 })
 function preview(trips:Trip[]) {
-  const costs=pendingCosts(trips,l.pending)
-  const sources=sourceClaims(trips,l.claimIndex.byTrip)
-  const fresh=sources.length ? trips.filter(t=>!sourceClaims([t],l.claimIndex.byTrip).length) : trips
+  const {routes,fresh,supplementOf}=planClaimTrips(trips,l.claimIndex)
+  const costs=pendingCosts(routes,l.pending)
   const allowance=sumLines(planAllowances(fresh,l.allowance.rates,l.usage)).allowance
-  return {costs,allowance,total:addFen(costs.amountFen,allowance),supplement:!!sources.length}
+  return {...tripSpan(routes),costs,allowance,total:addFen(costs.amountFen,allowance),supplement:!!supplementOf.length}
 }
-const summary=computed(()=>({...preview(selected.value),...tripSpan(selected.value)}))
+const summary=computed(()=>preview(selected.value))
 const previews=computed(()=>Object.fromEntries(l.trips.map(t=>{
   const claims=l.claimIndex.byTrip.get(t.id) ?? []
+  const until=l.claimIndex.until.get(t.id)
+  const next=nextPeriod(t,until)
   const amounts={draft:0,submitted:0,paid:0,returned:0}
+  const periods=new Map<string,string>()
+  let editable:Claim|undefined
   for (const c of claims) {
     const share=l.contributions.get(c.id)?.get(t.id)
-    if (share) amounts[c.state]=addFen(amounts[c.state],c.state==="paid"?share.paidFen:share.requestedFen)
+    if (!share) continue
+    amounts[c.state]=addFen(amounts[c.state],c.state==="paid"?share.paidFen:share.requestedFen)
+    if (!share.trip?.period) continue
+    periods.set(c.id,periodText(share.trip))
+    if (!next && share.trip.period.to===until && !c.supplementOf?.length && (c.state==="draft" || c.state==="returned")) editable=c
   }
-  return [t.id,{...preview([t]),claims,amounts}]
+  return [t.id,{...preview([t]),claims,amounts,periods,until,next,editable}]
 })))
 function toggleMerge() {
   checked.value=[]
@@ -129,16 +137,24 @@ async function save() {
         </div>
         <small v-if="previews[r.trip.id].claims.length">关联报销单 · {{previews[r.trip.id].claims.length}} 单 · 仅列本行程金额</small>
         <button v-for="c in previews[r.trip.id].claims" :key="c.id" class="link" @click="l.showClaim(c.id)">
-          <Glyph name="claims"/><span>{{c.name}}</span><b>{{money(l.contributions.get(c.id)?.get(r.trip.id)?.[c.state==='paid'?'paidFen':'requestedFen'] ?? 0)}}</b>
+          <Glyph name="claims"/><span>{{c.name}}<small v-if="previews[r.trip.id].periods.has(c.id)">{{previews[r.trip.id].periods.get(c.id)}}</small></span><b>{{money(l.contributions.get(c.id)?.get(r.trip.id)?.[c.state==='paid'?'paidFen':'requestedFen'] ?? 0)}}</b>
           <span class="tag" :class="{paid:c.state==='paid'}">{{stages[c.state]}}</span> <Glyph name="right"/>
         </button>
         <template v-for="c in previews[r.trip.id].claims" :key="'topup-'+c.id">
           <button v-if="c.state==='draft' && l.additions.get(c.id)?.count" class="link" @click="l.claimEditor={original:c,review:true}">
             查看「{{c.name}}」可补入的 {{l.additions.get(c.id)?.count}} 项费用<Glyph name="right"/>
           </button>
+          <button v-else-if="!c.supplementOf?.length && (c.state==='submitted' || c.state==='paid') && (previews[r.trip.id].next || previews[r.trip.id].editable) && l.additions.get(c.id)?.count"
+            class="link" @click="l.claimTrips(c.trips,c)">补报「{{c.name}}」的 {{l.additions.get(c.id)?.count}} 项费用<Glyph name="right"/></button>
         </template>
-        <small v-if="previews[r.trip.id].costs.outside.length">另有 {{previews[r.trip.id].costs.outside.length}} 张跨行程发票，可合并行程或手动选择整票。</small>
-        <button @click="l.claimTrips([r.trip])"><Glyph name="plus"/>{{previews[r.trip.id].supplement?'生成补报单':'生成报销单'}}</button>
+        <small v-if="previews[r.trip.id].costs.outside.length">另有 {{previews[r.trip.id].costs.outside.length}} 张跨期或跨行程发票，需手动核对整票。</small>
+        <small v-if="previews[r.trip.id].until" class="trip-cursor">
+          已建至 {{previews[r.trip.id].until}}<template v-if="previews[r.trip.id].next"> · 下期从 {{previews[r.trip.id].next?.from}} 起</template>
+        </small>
+        <button v-if="previews[r.trip.id].editable" @click="l.claimEditor={original:previews[r.trip.id].editable}">
+          <Glyph name="edit"/>{{previews[r.trip.id].editable?.state==='returned'?'修改退回单':'编辑本期草稿'}}
+        </button>
+        <button v-else @click="l.claimTrips([r.trip])"><Glyph name="plus"/>{{previews[r.trip.id].supplement?'生成补报单':previews[r.trip.id].until && previews[r.trip.id].next?'继续报销':'生成报销单'}}</button>
       </div>
       <div v-if="!merging" class="line work-links">
         <button class="link" @click="l.navigate('bills',false,'all',r.trip.id)">账单 {{ r.count }} 笔<Glyph name="right"/></button>

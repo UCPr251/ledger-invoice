@@ -39,6 +39,12 @@ Enable **报销单** to show a dedicated tab. Creating a request from a trip ope
 
 Use **导出发票** on a request to merge its invoices into a PDF or save all originals as a ZIP. Invoice filters have no effect on the export. Each invoice may belong to one request. Click a linked request on a trip or invoice to view it. Open a request from the bill editor without losing your draft. Select invoices and click **建报销单** to start a request. Click the trip name in the request to view the trip. Reverse settlement before deleting a request or removing expenses.
 
+### Claiming part of a long trip
+
+- Open **行程 → 生成报销单**, then set the inclusive start and end dates. Use **截至年底** to end on December 31. The original travel dates stay intact. For combined requests, expand each trip to set its own dates.
+- Eligible invoices and marked expenses without receipts follow the bill date. Daily allowances cover available dates in the period. A shared invoice spanning periods needs explicit selection as a whole and can be reimbursed once.
+- **继续报销** starts the next period on the day after the latest saved cutoff for that trip. Drafts and returned requests reserve dates too. Edits and deletions recalculate the cutoff. Use the original draft or a linked supplement for late expenses. Supplements and standalone invoice selections leave the cutoff unchanged.
+
 ### Combining trips
 
 - **行程 → 合并报销** combines multiple trips. Alternatively, select multiple trips in the request editor. Trips can include an optional origin, destination and note. Expand a trip to check its expenses. Selecting a shared invoice includes the entire document once and groups its bills by trip.
@@ -52,6 +58,8 @@ Choose **生成报销单** on a trip to include eligible invoices, marked expens
 By default each settlement records the actual allowance as separate income for each trip. Confirm the allowance separately if the amounts differ. A trip with manually recorded allowance income starts with this option unchecked. Open the income entry to update the original request. Reversing settlement removes the automatic income entry and preserves manual entries. Each book has its own preference. Changing it leaves prior settlements intact.
 
 ## Storage
+
+Upgrading from 0.8.0 to 0.9.0 requires no data conversion. Existing requests without an explicit period reserve their costs and allowances without setting a cutoff. Update all devices before editing period-based requests.
 
 Version 0.8.0 changes the catalog, trip, reimbursement and backup formats. Older storage and backups require separate conversion. The plugin stores each book under `data/storage/petal/ledger-invoice/books/<id>/`. Keep a copy of your old plugin and data before upgrading. The plugin does not migrate previous directories automatically. The synced `books.json` catalog contains book names and IDs. Amounts use integer fen. Let workspace sync finish before switching devices. Removing the last link to an invoice also removes its original file. Back up your ledger before confirming a full restore, which replaces the current book.
 

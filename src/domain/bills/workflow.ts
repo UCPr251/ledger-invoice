@@ -1,3 +1,4 @@
+import { periodError,periodEnds } from "./claim-period.ts"
 import { validDate } from "./dates.ts"
 import { allowanceUsage } from "./trip-days.ts"
 import { sumLines } from "./allowance.ts"
@@ -61,6 +62,10 @@ export function claimsFrom(raw:unknown,index:readonly {id:string,progress:Progre
     if (!Object.hasOwn(stages,row.state) || !Array.isArray(row.trips) || !Array.isArray(row.invoiceIds) ||
         !Array.isArray(row.lines) || typeof row.recordIncome!=="boolean") throw new Error("报销单信息不完整")
     tripsFrom(row.trips)
+    for (const t of row.trips) if (t.period!==undefined) {
+      const error=periodError(t,t.period)
+      if (error) throw new Error(t.name+" · "+error)
+    }
     const validIds=(ids:string[])=>Array.isArray(ids) && ids.every(id=>typeof id==="string" && !!id) && new Set(ids).size===ids.length
     if (row.ignored!==undefined && (row.state!=="draft" || !row.ignored || !validIds(row.ignored.invoiceIds) || !validIds(row.ignored.billIds)))
       throw new Error("草稿排除的费用记录不完整")
@@ -120,7 +125,7 @@ export function indexClaims(claims:readonly Claim[]) {
     for (const id of c.invoiceIds) byInvoice.set(id,c)
     for (const r of c.lines) if (r.kind==="expense") byExpense.set(r.billId,c)
   }
-  return {byId,byTrip,byInvoice,byExpense,supplements}
+  return {byId,byTrip,byInvoice,byExpense,supplements,until:periodEnds(claims)}
 }
 
 export function indexClaimBills(bills:readonly Bill[], {byInvoice,byExpense}:ReturnType<typeof indexClaims>) {

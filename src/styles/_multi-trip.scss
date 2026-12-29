@@ -7,6 +7,8 @@
     header :is(small,.trip-route) { display:block; overflow-wrap:anywhere; }
     &.chosen { box-shadow:inset 0 0 0 2px var(--primary); }
   }
+  .trip-claims .link > span:first-of-type small {display:block; font-size:11px; font-weight:400;}
+  .trip-cursor {color:var(--primary);}
   .trip-progress {
     display:flex; gap:4px 12px; flex-wrap:wrap; padding-bottom:8px;
     color:var(--muted); font-size:12px; border-bottom:1px solid var(--line);
@@ -56,6 +58,15 @@
       strong {flex:none;}
       small {color:inherit; display:block; margin-top:3px;}
       &[aria-expanded=true] .li-glyph {transform:rotate(180deg);}
+    }
+    .claim-period {
+      display:grid; gap:7px; padding:10px 0 3px;
+      .pair {gap:9px;}
+      .field {font-size:13px; gap:5px;}
+      .period-quick {display:flex; gap:5px; flex-wrap:wrap;}
+      .period-quick:empty {display:none;}
+      .period-quick button {min-height:30px; padding:4px 9px; font-size:12px; color:var(--primary);}
+      .error {color:var(--danger);}
     }
     .route-expenses {
       padding:4px 10px; font-size:13px; overflow-wrap:anywhere;

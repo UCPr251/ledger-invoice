@@ -5,6 +5,7 @@ import type {Claim,Trip} from "@/domain/model.ts"
 import type {InvoiceIndexRow} from "@/storage/normalize.ts"
 import {breakdown,claimReport,claimText,lineFormula} from "@/domain/bills/claim-report.ts"
 import {lineAmount} from "@/domain/bills/allowance.ts"
+import {nextPeriod,partialPeriod,periodText,periodTrip} from "@/domain/bills/claim-period.ts"
 import {dateSummary,tripDays,tripRoute,tripSpan} from "@/domain/bills/trip-days.ts"
 import {describeCosts} from "@/domain/bills/claim-costs.ts"
 import {stages} from "@/domain/bills/workflow.ts"
@@ -22,6 +23,13 @@ const tripOpen=ref<Trip>()
 const trips=computed(()=>l.features.trips ? props.claim.trips : [])
 const trip=computed(()=>trips.value.length===1?trips.value[0]:undefined)
 const span=computed(()=>tripSpan(trips.value))
+const following=computed(()=>trips.value.flatMap(t=>{
+  const current=l.tripMap.get(t.id)
+  const until=l.claimIndex.until.get(t.id)
+  if (!current || !t.period || !until || until!==t.period.to || props.claim.supplementOf?.length) return []
+  const next=nextPeriod(current,until)
+  return next ? [{trip:current,next}] : []
+}))
 const contributions=computed(()=>l.contributions.get(props.claim.id)!)
 const selected=ref("")
 const additions=computed(()=>l.additions.get(props.claim.id))
@@ -61,7 +69,8 @@ async function copy() {
         <div class="line"><h1>{{claim.name}}</h1><span>{{stages[claim.state]}}</span></div>
         <div v-if="trip" class="claim-dates">
           <button class="link trip-jump" @click="openTrip(trip)"><Glyph name="trips"/>{{trip.name}}<Glyph name="right"/></button>
-          <span><Glyph name="calendar"/>{{trip.from}} 至 {{trip.to}} · {{tripDays(trip)}} 天</span>
+          <span><Glyph name="calendar"/>{{trip.period?'本期 ':''}}{{periodText(trip)}} · {{tripDays(periodTrip(trip))}} 天</span>
+          <span v-if="partialPeriod(trip)">完整行程 {{trip.from}} 至 {{trip.to}} · {{tripDays(trip)}} 天</span>
           <span v-if="tripRoute(trip)">{{tripRoute(trip)}}</span>
           <span v-if="trip.note">{{trip.note}}</span>
         </div>
@@ -89,6 +98,13 @@ async function copy() {
       </div>
     </header>
 
+    <div v-if="!readOnly && following.length" class="claim-topup">
+      <span class="grow">
+        <b>{{following.length===1?'下期从 '+following[0].next.from+' 开始':following.length+' 个行程可继续报销'}}</b>
+        <small>{{following.length===1?following[0].trip.name+' · 至 '+following[0].next.to:'各行程从本期截止日的次日接续'}}，可调整起止日期。</small>
+      </span>
+      <button @click="l.claimTrips(following.map(r=>r.trip))"><Glyph name="calendar"/>继续报销</button>
+    </div>
     <div v-if="!readOnly && trips.length && (claim.state==='submitted' || claim.state==='paid' || claim.state==='draft' && additions?.count)" class="claim-topup">
       <span class="grow">
         <b v-if="additions?.count">{{claim.state==='draft'?'新增':'可补报'}} {{describeCosts(additions)}} · {{money(additions.amountFen)}}</b>
@@ -110,7 +126,8 @@ async function copy() {
           <b v-else>未关联行程</b>
           <template v-if="row.trip">
             <small v-if="tripRoute(row.trip)" class="trip-route">{{tripRoute(row.trip)}}</small>
-            <small>{{row.trip.from}} 至 {{row.trip.to}} · {{tripDays(row.trip)}} 天</small>
+            <small>{{row.trip.period?'本期 ':''}}{{periodText(row.trip)}} · {{tripDays(periodTrip(row.trip))}} 天</small>
+            <small v-if="partialPeriod(row.trip)">完整行程 {{row.trip.from}} 至 {{row.trip.to}}</small>
             <small v-if="row.trip.note">{{row.trip.note}}</small>
           </template>
         </div>

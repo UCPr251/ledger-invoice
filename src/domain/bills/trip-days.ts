@@ -1,4 +1,5 @@
-import type {AllowanceLine,AllowanceRate,Claim,DayUnits,Trip} from "../model.ts"
+import type {AllowanceLine,AllowanceRate,Claim,ClaimTrip,DayUnits,Trip} from "../model.ts"
+import {periodTrip} from "./claim-period.ts"
 import {validDate} from "./dates.ts"
 
 const dayMs=86400000
@@ -27,9 +28,9 @@ export function* datesBetween(from:string,to:string) {
 }
 
 /** 只合并实际覆盖的区间，跨月空档不计。 */
-export function tripSpan(trips:readonly Trip[]) {
+export function tripSpan(trips:readonly ClaimTrip[]) {
   let days=0, sum=0, end=-Infinity, gaps=0
-  for (const t of [...trips].sort(byDeparture)) {
+  for (const t of trips.map(periodTrip).sort(byDeparture)) {
     const from=Date.parse(t.from), to=Date.parse(t.to)
     if (Number.isFinite(end) && from>end+dayMs) gaps+=(from-end)/dayMs-1
     days+=Math.max(0,(to-Math.max(from,end+dayMs))/dayMs+1)
@@ -68,7 +69,7 @@ export function allowanceUsage(claims:readonly Claim[],exceptId?:string):Usage {
   const result:Usage=new Map()
   for (const claim of claims) {
     if (claim.id===exceptId) continue
-    const trips=new Map(claim.trips.map(t=>[t.id,t]))
+    const trips=new Map(claim.trips.map(t=>[t.id,periodTrip(t)]))
     for (const line of claim.lines) {
       if (line.kind==="expense") continue
       if (line.kind==="bonus") {
@@ -83,7 +84,7 @@ export function allowanceUsage(claims:readonly Claim[],exceptId?:string):Usage {
       const dates=result.get(key) ?? new Map<string,number>()
       for (const [date,count] of Object.entries(line.dates)) {
         if ((count!==1 && count!==2) || !validDate(date) || date<trip.from || date>trip.to)
-          throw new Error("差补日期或天数不在行程范围内，请核对「"+trip.name+"」")
+          throw new Error("差补日期或天数不在本次报销范围内，请核对「"+trip.name+"」")
         const next=(dates.get(date) ?? 0)+count
         if (next>2) throw new Error(date+" 的「"+line.name+"」重复申请，跨行程和报销单合计不能超过一天")
         dates.set(date,next)
@@ -97,13 +98,13 @@ export function allowanceUsage(claims:readonly Claim[],exceptId?:string):Usage {
 export interface DatedInput {name:string,dates?:DayUnits}
 
 /** 仅计算可用余额，不改写已保存的草稿或用户调过的日期。 */
-export function remainingDates(trip:Trip,name:string,used:Usage,others:readonly DatedInput[]=[]):DayUnits {
+export function remainingDates(trip:ClaimTrip,name:string,used:Usage,others:readonly DatedInput[]=[]):DayUnits {
   const key=rateKey(name), previous=used.get(key)
   const taken=new Map<string,number>()
   for (const row of others) if (row.dates && rateKey(row.name)===key) {
     for (const [date,count] of Object.entries(row.dates)) taken.set(date,(taken.get(date) ?? 0)+count)
   }
-  return availableDays(trip,previous,taken)
+  return availableDays(periodTrip(trip),previous,taken)
 }
 
 function availableDays(trip:Trip,previous?:ReadonlyMap<string,number>,taken?:ReadonlyMap<string,number>) {
@@ -116,7 +117,7 @@ function availableDays(trip:Trip,previous?:ReadonlyMap<string,number>,taken?:Rea
 }
 
 /** 从先出发的行程开始分配。仅计选中的行程，不用整个出差跨度乘日标准。 */
-export function planAllowances(trips:readonly Trip[],rates:readonly AllowanceRate[],used:Usage,keep:readonly DatedInput[]=[]):AllowanceLine[] {
+export function planAllowances(trips:readonly ClaimTrip[],rates:readonly AllowanceRate[],used:Usage,keep:readonly DatedInput[]=[]):AllowanceLine[] {
   const lines:AllowanceLine[]=[]
   const occupied:Usage=new Map()
   function reserve(row:DatedInput) {
@@ -127,7 +128,7 @@ export function planAllowances(trips:readonly Trip[],rates:readonly AllowanceRat
     occupied.set(key,dates)
   }
   keep.forEach(reserve)
-  for (const t of [...trips].sort(byDeparture)) for (const rate of rates) {
+  for (const t of trips.map(periodTrip).sort(byDeparture)) for (const rate of rates) {
     const key=rateKey(rate.name), taken=occupied.get(key), previous=used.get(key)
     const dates=availableDays(t,previous,taken)
     if (!Object.keys(dates).length) continue

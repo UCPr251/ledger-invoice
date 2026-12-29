@@ -2,6 +2,7 @@
 import {computed,ref} from "vue"
 import {money,useLedger} from "@/app/ledger.ts"
 import {stages} from "@/domain/bills/workflow.ts"
+import {periodText} from "@/domain/bills/claim-period.ts"
 import {tripLabel,tripSpan} from "@/domain/bills/trip-days.ts"
 import {describeCosts} from "@/domain/bills/claim-costs.ts"
 import {addFen} from "@/domain/money/money.ts"
@@ -17,7 +18,7 @@ const exporting=computed(()=>l.claimIndex.byId.get(exportId.value))
 const records=computed(()=>{
   const term=query.value.trim().toLowerCase()
   return l.claims.filter(c=>(!state.value || c.state===state.value) &&
-    [c.name,c.note,l.features.trips ? c.trips.map(t=>[tripLabel(t),t.note,l.tripOptions[t.id]].join(" ")).join(" ") : ""].join(" ").toLowerCase().includes(term))
+    [c.name,c.note,l.features.trips ? c.trips.map(t=>[tripLabel(t),t.note,periodText(t),l.tripOptions[t.id]].join(" ")).join(" ") : ""].join(" ").toLowerCase().includes(term))
 })
 const outstanding=computed(()=>l.claims.filter(c=>c.state==="submitted").reduce((n,c)=>addFen(n,c.requestedFen),0))
 </script>
@@ -41,7 +42,7 @@ const outstanding=computed(()=>l.claims.filter(c=>c.state==="submitted").reduce(
         <button class="claim-open" @click="l.showClaim(c.id)">
           <span>
             <span class="line"><strong>{{c.name}}</strong><span class="tag" :class="{paid:c.state==='paid'}">{{stages[c.state]}}</span></span>
-            <small v-if="l.features.trips && c.trips.length===1">{{c.trips[0].from}} 至 {{c.trips[0].to}} · {{tripLabel(c.trips[0])}}</small>
+            <small v-if="l.features.trips && c.trips.length===1">{{c.trips[0].period?'本期 ':''}}{{periodText(c.trips[0])}} · {{tripLabel(c.trips[0])}}</small>
             <small v-else-if="l.features.trips && c.trips.length">{{c.trips.length}} 个行程 · 覆盖 {{tripSpan(c.trips).days}} 天 · {{c.trips.map(t=>t.name).join('、')}}</small>
             <small v-if="c.supplementOf?.length" class="trip-route">补报单 · {{c.supplementOf.map(id=>l.claimIndex.byId.get(id)?.name).join('、')}}</small>
             <small>{{c.invoiceIds.length}} 张发票 · {{c.lines.length}} 项无票费用</small>

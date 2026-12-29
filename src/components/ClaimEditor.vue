@@ -3,9 +3,10 @@ import {computed,ref,shallowRef,watch} from "vue"
 import {useClaimDraft,type ClaimEditorOptions} from "@/app/claim-draft.ts"
 import {message,money,useLedger} from "@/app/ledger.ts"
 import {allocate,expenseTotal} from "@/domain/bills/accounting.ts"
-import type {Bill,Claim,Trip} from "@/domain/model.ts"
+import type {Bill,Claim,ClaimTrip} from "@/domain/model.ts"
 import {localToday} from "@/domain/bills/dates.ts"
 import {applyCalendar,calendarPlan,type CalendarPlan} from "@/domain/bills/allowance-calendar.ts"
+import {inScope,periodTrip} from "@/domain/bills/claim-period.ts"
 import {tripSpan} from "@/domain/bills/trip-days.ts"
 import {describeCosts,invoiceTrips,type ClaimSelection} from "@/domain/bills/claim-costs.ts"
 import {paidAllowance,parseLine,sumLines,type LineInput} from "@/domain/bills/allowance.ts"
@@ -28,7 +29,14 @@ const {options:props}=defineProps<{options:ClaimEditorOptions}>()
 const emit=defineEmits<{close:[]}>()
 const l=useLedger(), original=props.original
 const {draft,lines,selected,selectedIds,selectedTrips,selectedBare,bills,additions,parents,usage,locked,
-  invoice,bare,append,changeTrips,metadata}=useClaimDraft(props)
+  invoice,bare,append,changeTrips,changePeriod,scope,until,metadata}=useClaimDraft(props)
+const routesKey=ref(0)
+const errors=ref(new Map<string,string>())
+const periodIssue=computed(()=>draft.value.trips.find(t=>errors.value.get(t.id)))
+function checkPeriod(id:string,error:string) {
+  if (error) errors.value.set(id,error)
+  else errors.value.delete(id)
+}
 const creating=ref(false), picking=ref(false), reviewing=ref(!!props.review)
 const calendar=shallowRef<{row:LineInput,plan:CalendarPlan}>()
 const preview=ref<InvoiceIndexRow>(), error=ref(""), busy=ref(false), removing=ref(false)
@@ -39,12 +47,16 @@ const options=computed(()=>l.groups.filter(g=>{
   return originalIds.has(id) || (g.invoice.progress && ["draft","returned"].includes(g.invoice.progress.state) &&
     !l.claimMap.has(id) && g.bills.every(b=>b.type==="expense"))
 }))
+// 原单上暂时移出的整票仍归原单占用，不能只按待申请池计算跨期提醒。
+const mixedCount=computed(()=>scope.value.size ? options.value.filter(g=>
+  !selectedIds.value.has(g.invoice.id) && g.bills.some(b=>inScope(scope.value,b)) && g.bills.some(b=>!inScope(scope.value,b))
+).length : 0)
 const span=computed(()=>tripSpan(draft.value.trips))
 const invoiceAmount=computed(()=>sumGroups(selected.value))
 const shown=computed(()=>{
   const groups=new Map<string,typeof options.value>()
   for (const g of options.value) {
-    if (selectedTrips.value.size && !allTrips.value && !selectedIds.value.has(g.invoice.id) && !g.bills.some(b=>selectedTrips.value.has(b.tripId || ""))) continue
+    if (selectedTrips.value.size && !allTrips.value && !selectedIds.value.has(g.invoice.id) && !g.bills.some(b=>inScope(scope.value,b))) continue
     const ids=invoiceTrips(g)
     const route=ids.map(id=>l.tripOptions[id] || "无行程").join("、")
     const text=[g.invoice.fileName,g.invoice.invoiceNumber,route,...g.bills.flatMap(b=>[b.date,b.remark])].join(" ").toLowerCase()
@@ -56,14 +68,23 @@ const shown=computed(()=>{
   }
   return groups
 })
-function chooseTrips(routes:Trip[]) {
+function chooseTrips(routes:ClaimTrip[]) {
+  errors.value.clear()
+  routesKey.value++
   changeTrips(routes)
   picking.value=false
   allTrips.value=false
   query.value=""
   expanded.value=!draft.value.trips.length && !draft.value.invoiceIds.length
 }
-function created(b:Bill) {bare(b,true);creating.value=false}
+function created(b:Bill) {
+  creating.value=false
+  if (b.tripId && scope.value.has(b.tripId) && !inScope(scope.value,b)) {
+    l.notify("账单已保存，日期在本期之外，未自动选中")
+    return
+  }
+  bare(b,true)
+}
 function adjust(row:LineInput) {
   if (!row.name.trim()) {error.value="请先填写差补名称";return}
   try {
@@ -114,6 +135,7 @@ const expenseRows=computed(()=>{
   const ids=new Set(lines.value.filter(r=>r.kind==="expense").map(r=>r.billId))
   return l.bills.filter(b=>ids.has(b.id) || selectedIds.value.has(b.invoiceId))
 })
+const outsideCount=computed(()=>expenseRows.value.filter(b=>b.tripId && !inScope(scope.value,b)).length)
 const paidExpenses=computed(()=>{
   if (draft.value.state!=="paid" || !payable.value || !totals.value) return
   try {
@@ -152,7 +174,7 @@ function buildClaim():Claim {
   return metadata(result)
 }
 async function save() {
-  if (busy.value) return
+  if (busy.value || !removing.value && periodIssue.value) return
   busy.value=true
   try {
     const next=removing.value ? null : buildClaim()
@@ -166,8 +188,8 @@ async function save() {
 }
 </script>
 <template>
-  <BillSheet v-if="creating" :claim-trip="draft.trips.length===1?draft.trips[0].id:''" @cancel="creating=false" @created="created"/>
-  <ClaimTripPicker v-if="picking" :trips="draft.trips" @close="picking=false" @apply="chooseTrips"/>
+  <BillSheet v-if="creating" :claim-trip="draft.trips.length===1?draft.trips[0].id:''" :claim-date="draft.trips.length===1?periodTrip(draft.trips[0]).from:undefined" @cancel="creating=false" @created="created"/>
+  <ClaimTripPicker v-if="picking" :trips="draft.trips" :until="until" @close="picking=false" @apply="chooseTrips"/>
   <ClaimAdditions v-if="reviewing" :costs="additions" @close="reviewing=false" @apply="addSelected"/>
   <AllowanceCalendar v-if="calendar" :source="calendar.plan" :name="calendar.row.name" :trip-id="calendar.row.tripId" @apply="confirmCalendar" @close="calendar=undefined"/>
   <Sheet v-show="!preview && !creating && !picking && !reviewing && !calendar" class="claim-editor" :title="removing?'删除报销单':original?'更新报销单':parents.length?'新建补报单':'新建报销单'" :busy="busy" @close="emit('close')">
@@ -178,9 +200,11 @@ async function save() {
           <b>关联行程{{draft.trips.length?' · '+draft.trips.length+' 个':''}}</b>
           <button v-if="!locked" class="link" @click="picking=true"><Glyph :name="draft.trips.length?'edit':'plus'"/>{{draft.trips.length?'调整行程':'选择行程'}}</button>
         </div>
-        <ClaimRoutes :trips="draft.trips" :lines="lines" :options="options" :selected-ids="selectedIds" :selected-bare="selectedBare"
-          :locked="locked" :claim-id="draft.id" @invoice="invoice" @bare="bare" @preview="preview=$event"/>
-        <small v-if="draft.trips.length">覆盖 {{span.days}} 天<span v-if="span.overlap"> · 重叠 {{span.overlap}} 天</span><span v-if="span.gaps"> · 间隔 {{span.gaps}} 天</span></small>
+        <ClaimRoutes :key="routesKey" :trips="draft.trips" :lines="lines" :options="options" :selected-ids="selectedIds" :selected-bare="selectedBare"
+          :locked="locked" :claim-id="draft.id" :scope="scope" :until="until" :supplement="!!parents.length"
+          @period="changePeriod" @error="checkPeriod" @invoice="invoice" @bare="bare" @preview="preview=$event"/>
+        <small v-if="draft.trips.length">覆盖 {{span.days}} 天<span v-if="span.overlap"> · 重叠 {{span.overlap}} 天</span><span v-if="span.gaps"> · 间隔 {{span.gaps}} 天</span><span v-if="draft.trips.some(t=>t.period) && !locked && !parents.length"> · {{draft.trips.length>1?'展开行程可分别调整报销区间':'按账单日带入费用，差补含首尾两日'}}</span></small>
+        <small v-if="outsideCount" class="warn">包含 {{outsideCount}} 笔区间外支出，请确认已手动选入整票或费用。</small>
         <small v-if="parents.length">原单 · {{parents.map(c=>c.name).join('、')}}。补报仅预选未申请的支出，可手动添加剩余差补。</small>
       </div>
       <div v-if="!locked && original?.state==='draft' && additions.count" class="claim-topup">
@@ -235,9 +259,9 @@ async function save() {
           <b>发票 · 已选 {{draft.invoiceIds.length}} 张</b>
           <button class="link" :aria-expanded="expanded" @click="expanded=!expanded">{{expanded?'收起':'选择与核对'}}<Glyph name="down"/></button>
         </div>
-        <small v-if="additions.outside.length" class="warn">另有 {{additions.outside.length}} 张发票包含所选行程外的账单。请展开核对，勾选后会带入整票并关联涉及的行程。</small>
+        <small v-if="mixedCount" class="warn">另有 {{mixedCount}} 张发票跨报销区间或行程，未自动带入。请展开核对，手选后会计入整张票。</small>
         <template v-if="expanded">
-          <label v-if="draft.trips.length && l.features.trips" class="check-line"><input type="checkbox" v-model="allTrips">也显示行程外的发票</label>
+          <label v-if="draft.trips.length && l.features.trips" class="check-line"><input type="checkbox" v-model="allTrips">也显示报销区间或行程外的发票</label>
           <input v-if="options.length>4" v-model="query" type="search" placeholder="搜索发票、行程或账单备注">
           <div class="claim-picker">
             <template v-for="[label,groups] in shown" :key="label">
@@ -245,6 +269,7 @@ async function save() {
               <div v-for="g in groups" :key="g.invoice.id" class="line">
                 <label class="grow"><input type="checkbox" :checked="selectedIds.has(g.invoice.id)" @change="invoice(g,!selectedIds.has(g.invoice.id))">
                   <span>{{g.invoice.fileName}}<small>{{g.bills[0].date}} · 整张票 {{money(g.amountFen)}}</small>
+                    <small v-if="selectedTrips.size && g.bills.some(b=>!inScope(scope,b))" class="shared-note">含区间或行程外支出，勾选将带入整张票</small>
                     <small v-if="l.features.trips && invoiceTrips(g).length>1" class="shared-note">含 {{invoiceTrips(g).map(id=>l.tripMap.get(id)?.name || '无行程').join('、')}}，按整张票报销</small>
                   </span>
                 </label>
@@ -254,18 +279,19 @@ async function save() {
             <small v-if="!shown.size">暂无可选的支出发票。可以单独申请无票费用。</small>
           </div>
         </template>
-        <ClaimLines @create="creating=true" @toggle="bare" @adjust="adjust" v-model="lines" :trips="draft.trips" :usage="usage" :bill-map="bills" :claim-id="draft.id"/>
+        <ClaimLines @create="creating=true" @toggle="bare" @adjust="adjust" v-model="lines" :trips="draft.trips" :usage="usage" :bill-map="bills" :claim-id="draft.id" :scope="scope"/>
       </template>
       <label class="field">报销单备注<input v-model="draft.note" placeholder="例如，差额或退回原因"></label>
     </template>
     <template #footer>
-      <p v-if="error" class="error" role="alert">{{error}}</p>
+      <p v-if="periodIssue && !removing" class="error">{{periodIssue.name}} · 请核对报销区间</p>
+      <p v-else-if="error" class="error" role="alert">{{error}}</p>
       <div v-if="!removing" class="claim-total">
         <span>申请金额</span><b>{{payable===null?'待核对':money(payable)}}</b>
       </div>
-      <button v-if="original && original.state!=='paid' && !removing" class="danger bare" :disabled="busy" @click="removing=true;error=''">删除</button>
+      <button v-if="original && original.state!=='paid' && !removing" class="danger bare" :disabled="busy" @click="removing=true;error='';errors.clear()">删除</button>
       <button :disabled="busy" @click="removing?removing=false:emit('close')">取消</button>
-      <button class="primary" :disabled="busy || !removing && (!draft.name.trim() || !draft.invoiceIds.length && !lines.length)" @click="save">{{removing?'确认删除':'保存报销单'}}</button>
+      <button class="primary" :disabled="busy || !removing && (!!periodIssue || !draft.name.trim() || !draft.invoiceIds.length && !lines.length)" @click="save">{{removing?'确认删除':'保存报销单'}}</button>
     </template>
   </Sheet>
   <InvoicePreview v-if="preview" :file="preview" @close="preview=undefined"/>

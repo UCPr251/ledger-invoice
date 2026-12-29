@@ -1,25 +1,39 @@
 <script setup lang="ts">
 import {computed,ref} from "vue"
 import {useLedger} from "@/app/ledger.ts"
-import type {Trip} from "@/domain/model.ts"
+import {nextClaimTrip,periodText,refreshedTrip} from "@/domain/bills/claim-period.ts"
+import type {ClaimTrip,Trip} from "@/domain/model.ts"
 import {byDeparture,tripDays,tripLabel,tripSpan} from "@/domain/bills/trip-days.ts"
 import Sheet from "./Sheet.vue"
 import Glyph from "./Glyph.vue"
 
 const l=useLedger()
-const props=defineProps<{trips:Trip[]}>()
-const emit=defineEmits<{apply:[Trip[]],close:[]}>()
+const props=defineProps<{trips:ClaimTrip[],until:ReadonlyMap<string,string>}>()
+const emit=defineEmits<{apply:[ClaimTrip[]],close:[]}>()
 const query=ref("")
 const before=new Map(props.trips.map(t=>[t.id,t]))
 const checked=ref([...before.keys()])
 const refresh=ref(false)
+const error=ref("")
+function different(t:Trip) {
+  const snapshot=before.get(t.id)
+  if (!snapshot) return false
+  const {period,...saved}=snapshot
+  return JSON.stringify(saved)!==JSON.stringify(t)
+}
 const list=computed(()=>[...l.trips].sort(byDeparture))
-const changed=computed(()=>list.value.filter(t=>before.has(t.id) && JSON.stringify(before.get(t.id))!==JSON.stringify(t)))
+const changed=computed(()=>list.value.filter(different))
 const shown=computed(()=>list.value.filter(t=>[tripLabel(t),t.note,t.from,t.to].join(" ").toLowerCase().includes(query.value.trim().toLowerCase())))
 const selection=computed(()=>{
   const ids=new Set(checked.value)
-  return list.value.filter(t=>ids.has(t.id)).map(t=>refresh.value ? t : before.get(t.id) ?? t)
+  return list.value.filter(t=>ids.has(t.id)).map(t=>before.get(t.id) ?? nextClaimTrip(t,props.until))
 })
+function apply() {
+  try {
+    const rows=selection.value.map(t=>refresh.value && before.has(t.id) ? refreshedTrip(t,l.tripMap.get(t.id)!) : t)
+    emit("apply",rows)
+  } catch(e) { error.value=(e as Error).message }
+}
 const removed=computed(()=>props.trips.filter(t=>!checked.value.includes(t.id)))
 const span=computed(()=>tripSpan(selection.value))
 </script>
@@ -31,7 +45,7 @@ const span=computed(()=>tripSpan(selection.value))
     </div>
     <div v-if="changed.length" class="hint">
       <label class="check-line"><input type="checkbox" v-model="refresh">更新已修改的行程信息</label>
-      <small>保留原有差补日期，移除超出新范围的部分。延长的日期可在差补日历中补选。</small>
+      <small>缩短行程会移出超出区间的费用和差补，原账单保留。延长行程后可调整报销截止日。</small>
     </div>
     <div class="trip-picks">
       <label v-for="t in shown" :key="t.id" class="line" :class="{chosen:checked.includes(t.id)}">
@@ -39,6 +53,7 @@ const span=computed(()=>tripSpan(selection.value))
         <span class="grow">
           <b>{{tripLabel(t)}}</b>
           <small>{{t.from}} 至 {{t.to}} · {{tripDays(t)}} 天</small>
+          <small v-if="!before.has(t.id) && until.has(t.id) && until.get(t.id)!<t.to">续报 {{periodText(nextClaimTrip(t,until))}}</small>
           <small v-if="t.note">{{t.note}}</small>
         </span>
         <span v-if="l.claimIndex.byTrip.has(t.id)" class="tag">有报销单</span>
@@ -47,9 +62,10 @@ const span=computed(()=>tripSpan(selection.value))
     </div>
     <small v-if="span.overlap || span.gaps">重叠 {{span.overlap}} 天 · 间隔 {{span.gaps}} 天，差补仅计实际覆盖日期。</small>
     <template #footer>
+      <p v-if="error" class="error">{{error}}</p>
       <p v-if="removed.length" class="warn">取消 {{removed.map(t=>t.name).join('、')}} 会移出相应支出、整张跨行程发票和补贴，原账单保留。</p>
       <button @click="emit('close')">取消</button>
-      <button class="primary" @click="emit('apply',selection)">{{removed.length?'确认调整':'确定'}} · {{selection.length}}</button>
+      <button class="primary" @click="apply">{{removed.length?'确认调整':'确定'}} · {{selection.length}}</button>
     </template>
   </Sheet>
 </template>

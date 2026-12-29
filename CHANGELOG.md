@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.9.0
+
+- Split long trips into inclusive reimbursement periods and continue from the day after each trip's last cutoff.
+- Select eligible bills and daily allowances by period. Require manual review for invoices spanning periods.
+- Keep late costs with their original period and show both the requested period and full trip dates in reports.
+
 ## v0.8.0
 
 - Combine multiple trips in a single request. Add optional origin and destination fields and search by route.

@@ -18,7 +18,7 @@ import BillSplitSheet from "./BillSplitSheet.vue"
 import InvoiceClaimLink from "./InvoiceClaimLink.vue"
 import InvoicePreview from "./InvoicePreview.vue"
 
-const props = defineProps<{ bill?: Bill, seed?: ImportInvoiceResult, claimTrip?:string }>()
+const props = defineProps<{ bill?: Bill, seed?: ImportInvoiceResult, claimTrip?:string, claimDate?:string }>()
 const emit=defineEmits<{created:[Bill],cancel:[]}>()
 const nested=props.claimTrip!==undefined
 function cancel() { if (nested) emit("cancel"); else l.close() }
@@ -31,7 +31,7 @@ const id = bill?.id || crypto.randomUUID()
 const linked=computed(()=>l.expenseClaims.get(id))
 const type = ref<BillType>(bill?.type || "expense")
 const amount = ref(bill ? formatFen(bill.amountFen) : seed?.prefill.amountYuan || "")
-const date = ref(bill?.date || seed?.prefill.date || l.tripMap.get(props.claimTrip || "")?.from || localToday())
+const date = ref(bill?.date || seed?.prefill.date || props.claimDate || l.tripMap.get(props.claimTrip || "")?.from || localToday())
 const issueSelected = ref(!!seed?.prefill.issueDate && l.invoiceDate === "issue")
 const dateOptions = computed(() => {
   const info = initial.value

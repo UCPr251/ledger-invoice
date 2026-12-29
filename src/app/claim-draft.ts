@@ -1,14 +1,16 @@
 import {computed,ref} from "vue"
-import type {Bill,Claim,Trip} from "@/domain/model.ts"
+import type {Bill,Claim,ClaimPeriod,ClaimTrip} from "@/domain/model.ts"
 import type {InvoiceGroup} from "@/domain/invoices/register.ts"
 import {expenseLine,lineInput,type LineInput} from "@/domain/bills/allowance.ts"
 import {allowanceUsage,byDeparture,planAllowances} from "@/domain/bills/trip-days.ts"
-import {pendingCosts,relatedTrips,sourceClaims,type ClaimSelection} from "@/domain/bills/claim-costs.ts"
+import {inScope,partialPeriod,periodEnds,periodText,withPeriod} from "@/domain/bills/claim-period.ts"
+import {resizeAllowances,type AllowanceHistory} from "@/domain/bills/allowance-calendar.ts"
+import {pendingCosts,relatedTrips,type ClaimSelection} from "@/domain/bills/claim-costs.ts"
 import {useLedger} from "./ledger.ts"
 
 export interface ClaimEditorOptions {
   original?:Claim
-  tripIds?:string[]
+  routes?:ClaimTrip[]
   invoiceIds?:string[]
   supplementOf?:string[]
   review?:boolean
@@ -29,6 +31,8 @@ export function useClaimDraft(props:ClaimEditorOptions) {
   const selectedBare=computed(()=>new Set(lines.value.filter(r=>r.kind==="expense").map(r=>r.billId)))
   const invoices=computed(()=>new Map(l.groups.map(g=>[g.invoice.id,g])))
   const bills=computed(()=>new Map(l.bills.map(b=>[b.id,b])))
+  const until=computed(()=>original ? periodEnds(l.claims,original) : l.claimIndex.until)
+  const scope=computed(()=>new Map(draft.value.trips.map(t=>[t.id,t])))
   const usage=computed(()=>original ? allowanceUsage(l.claims,original.id) : l.usage)
   const selected=computed(()=>draft.value.invoiceIds.flatMap(id=>invoices.value.get(id) ?? []))
   const additions=computed(()=>pendingCosts(draft.value.trips,l.pending,{
@@ -36,20 +40,22 @@ export function useClaimDraft(props:ClaimEditorOptions) {
     billIds:[...selectedBare.value,...ignoredBills.value],
   }))
   const parents=computed(()=>{
-    const ids=original ? original.supplementOf ?? [] : props.supplementOf?.length ? props.supplementOf
-      : props.invoiceIds ? [] : sourceClaims(draft.value.trips,l.claimIndex.byTrip)
+    const ids=original?.supplementOf ?? props.supplementOf ?? []
     return ids.flatMap(id=>{
       const parent=l.claimIndex.byId.get(id)
       return parent?.trips.some(t=>selectedTrips.value.has(t.id)) ? [parent] : []
     })
   })
-  let suggestedName=""
+  function defaultName() {
+    const routes=draft.value.trips
+    const label=routes.slice(0,2).map(t=>t.name).join("、")+(routes.length>2?"等"+routes.length+"个行程":"")
+    const end=routes.length===1 && partialPeriod(routes[0]) ? " · "+periodText(routes[0]) : ""
+    return label ? label.slice(0,64)+(parents.value.length?"差旅费补报":"差旅费")+end : ""
+  }
+  let suggestedName=defaultName()
   function name() {
-    const d=draft.value, scope=d.trips
-    if (d.name && d.name!==suggestedName) return
-    const label=scope.slice(0,2).map(t=>t.name).join("、")+(scope.length>2?"等"+scope.length+"个行程":"")
-    suggestedName=label ? label.slice(0,88)+(parents.value.length?"差旅费补报":"差旅费") : ""
-    d.name=suggestedName
+    if (draft.value.name && draft.value.name!==suggestedName) return
+    draft.value.name=suggestedName=defaultName()
   }
   // 手选整票或其他行程支出只补充行程引用，绝不顺带勾上无关费用或差补。
   function link(rows:readonly Bill[]) {
@@ -63,6 +69,7 @@ export function useClaimDraft(props:ClaimEditorOptions) {
     const id=group.invoice.id
     if (on) {
       link(group.bills)
+      heldInvoices.delete(id)
       if (!selectedIds.value.has(id)) draft.value.invoiceIds.push(id)
       ignoredInvoices.value.delete(id)
     } else {
@@ -76,6 +83,7 @@ export function useClaimDraft(props:ClaimEditorOptions) {
   function bare(b:Bill,on:boolean) {
     if (on) {
       link([b])
+      heldBare.delete(b.id)
       if (!selectedBare.value.has(b.id)) lines.value.push(bareLine(b))
       ignoredBills.value.delete(b.id)
     } else {
@@ -97,46 +105,99 @@ export function useClaimDraft(props:ClaimEditorOptions) {
   }
 
   const seeded=new Set<string>()
+  const heldInvoices=new Set<string>()
+  const heldBare=new Map<string,LineInput>()
+  const schedules=new Map<string,AllowanceHistory>()
   let automatic:string|undefined
   function signature() {
     return JSON.stringify(lines.value.filter(r=>r.kind==="allowance"))
   }
-  // 未调整过的预填行按最终行程顺序分配转场日。手调过的草稿只补新增行程的空余日期。
-  function changeTrips(routes:Trip[],initial=false) {
-    const sorted=[...routes].sort(byDeparture)
-    const ids=new Set(sorted.map(t=>t.id))
-    const added=new Set(sorted.filter(t=>!selectedTrips.value.has(t.id)).map(t=>t.id))
-    const rebuild=automatic!==undefined && automatic===signature()
-    const dropped=(id?:string)=>!!id && !ids.has(id)
-    const droppedReceipts=new Set(selected.value.filter(g=>g.bills.some(b=>dropped(b.tripId))).map(g=>g.invoice.id))
-    draft.value.invoiceIds=draft.value.invoiceIds.filter(id=>!droppedReceipts.has(id))
-    lines.value=lines.value.filter(r=>!dropped(r.kind==="expense"?bills.value.get(r.billId)?.tripId:r.tripId))
-    const current=new Map(sorted.map(t=>[t.id,t]))
-    lines.value=lines.value.filter(row=>{
-      const t=current.get(row.tripId ?? "")
-      if (!t || !row.dates) return true
-      for (const day of Object.keys(row.dates)) if (day<t.from || day>t.to) delete row.dates[day]
-      return Object.keys(row.dates).length>0
+  // 原单占用的费用不在 pending 中。临时缩小再放宽区间时也要能还原，手动取消的除外。
+  function syncCosts(changed:Set<string>) {
+    const current=scope.value
+    const outside=(b:Bill)=>!!b.tripId && (!current.has(b.tripId) || changed.has(b.tripId) && !inScope(current,b))
+    const receipts=new Set(draft.value.invoiceIds)
+    for (const g of selected.value) if (g.bills.some(outside)) {
+      heldInvoices.add(g.invoice.id)
+      receipts.delete(g.invoice.id)
+    }
+    for (const key of heldInvoices) {
+      const g=invoices.value.get(key)
+      if (g && !ignoredInvoices.value.has(key) && g.bills.every(b=>inScope(current,b))) {
+        receipts.add(key)
+        heldInvoices.delete(key)
+      }
+    }
+    const rows=lines.value.filter(r=>{
+      if (r.kind!=="expense") return !r.tripId || current.has(r.tripId)
+      const b=bills.value.get(r.billId)
+      if (!b || !outside(b)) return true
+      heldBare.set(b.id,r)
+      return false
     })
+    for (const [key,r] of heldBare) {
+      const b=bills.value.get(key)
+      if (b && !ignoredBills.value.has(key) && inScope(current,b)) {
+        rows.push(r)
+        heldBare.delete(key)
+      }
+    }
+    const pending=pendingCosts(draft.value.trips,l.pending,{
+      invoiceIds:[...receipts,...ignoredInvoices.value],
+      billIds:[...rows.map(r=>r.billId),...ignoredBills.value],
+    })
+    for (const g of pending.invoices) if (g.bills.some(b=>changed.has(b.tripId || ""))) receipts.add(g.invoice.id)
+    for (const b of pending.expenses) if (changed.has(b.tripId || "")) rows.push(bareLine(b))
+    draft.value.invoiceIds=[...receipts]
+    lines.value=rows
+  }
+
+  // 未调整过的预填行按最终区间顺序分配转场日。用户调过的草稿只补新增行程、日期的空余额度。
+  function changeTrips(routes:ClaimTrip[],initial=false) {
+    const sorted=[...routes].sort(byDeparture)
+    const previous=scope.value
+    const added=new Set(sorted.filter(t=>!previous.has(t.id)).map(t=>t.id))
+    const rebuild=automatic!==undefined && automatic===signature()
     draft.value.trips=sorted
     name()
     if (initial && props.invoiceIds) {
       draft.value.invoiceIds=[...props.invoiceIds]
       return
     }
-    for (const id of seeded) if (!ids.has(id)) seeded.delete(id)
-    for (const id of added) if (!parents.value.some(c=>c.trips.some(r=>r.id===id))) seeded.add(id)
+    for (const id of previous.keys()) if (!scope.value.has(id)) {
+      seeded.delete(id)
+      schedules.delete(id)
+    }
+    const changed=new Set(added)
+    for (const t of sorted) {
+      const before=previous.get(t.id)
+      if (!before) {
+        if (t.period && !parents.value.length) seeded.add(t.id)
+        continue
+      }
+      if (!t.period || before.period?.from===t.period.from && before.period.to===t.period.to) continue
+      changed.add(t.id)
+      if (!rebuild) {
+        const history=schedules.get(t.id) ?? new Map()
+        lines.value=resizeAllowances(lines.value,before,t,usage.value,history)
+        schedules.set(t.id,history)
+      }
+    }
+    syncCosts(changed)
     if (rebuild) lines.value=lines.value.filter(r=>r.kind!=="allowance")
     const fresh=sorted.filter(t=>seeded.has(t.id) && (rebuild || added.has(t.id)))
     const rates=l.allowance.rates.filter(rate=>!lines.value.some(r=>r.kind==="allowance" && !r.tripId && r.name.trim()===rate.name))
     const extra=planAllowances(fresh,rates,usage.value,lines.value)
     lines.value.push(...extra.map(lineInput))
     automatic=rebuild || initial ? signature() : undefined
-    const costs=additions.value
-    for (const g of costs.invoices) if (g.bills.some(b=>added.has(b.tripId || ""))) draft.value.invoiceIds.push(g.invoice.id)
-    for (const b of costs.expenses) if (added.has(b.tripId || "")) lines.value.push(bareLine(b))
   }
-  if (!original) changeTrips((props.tripIds ?? []).flatMap(id=>l.tripMap.get(id) ?? []),true)
+  if (!original) changeTrips(props.routes ?? [],true)
+
+  function changePeriod(id:string,range:ClaimPeriod) {
+    if (locked || !scope.value.get(id)?.period) return
+    changeTrips(draft.value.trips.map(t=>t.id===id ? withPeriod(t,range) : t))
+  }
+
   function metadata(result:Claim) {
     delete result.ignored
     if (result.state==="draft") {
@@ -151,5 +212,5 @@ export function useClaimDraft(props:ClaimEditorOptions) {
     return result
   }
   return {draft,lines,selected,selectedIds,selectedTrips,selectedBare,bills,additions,parents,usage,locked,
-    invoice,bare,append,changeTrips,metadata}
+    invoice,bare,append,changeTrips,changePeriod,scope,until,metadata}
 }

@@ -5,17 +5,17 @@ import {lineInput,lineAmount,parseLine,type LineInput} from "@/domain/bills/allo
 import {dateSummary,planAllowances,rateKey,units,type Usage} from "@/domain/bills/trip-days.ts"
 import {stages} from "@/domain/bills/workflow.ts"
 import {formatFen} from "@/domain/money/money.ts"
-import type {AllowanceRate,Bill,Trip} from "@/domain/model.ts"
+import {inScope} from "@/domain/bills/claim-period.ts"
+import type {AllowanceRate,Bill,ClaimTrip} from "@/domain/model.ts"
 import Glyph from "./Glyph.vue"
 import LedgerSelect from "./LedgerSelect.vue"
 
-const props=defineProps<{trips:Trip[],claimId:string,usage:Usage,billMap:ReadonlyMap<string,Bill>}>()
+const props=defineProps<{trips:ClaimTrip[],scope:ReadonlyMap<string,ClaimTrip>,claimId:string,usage:Usage,billMap:ReadonlyMap<string,Bill>}>()
 const lines=defineModel<LineInput[]>({required:true})
 const emit=defineEmits<{create:[],toggle:[Bill,boolean],adjust:[LineInput]}>()
 const l=useLedger()
 const expanded=ref(false), showOther=ref(false), personal=ref(false), query=ref("")
 const checked=computed(()=>new Set(lines.value.filter(r=>r.kind==="expense").map(r=>r.billId)))
-const ids=computed(()=>new Set(props.trips.map(t=>t.id)))
 const tripOptions=computed(()=>Object.fromEntries(props.trips.map(t=>[t.id,t.name])))
 const editable=ref(new Set<LineInput>())
 function details(row:LineInput) {
@@ -28,7 +28,7 @@ const available=computed(()=>l.bills.filter(b=>{
       linked && linked.id!==props.claimId) return false
   const selected=checked.value.has(b.id)
   if (!selected && !personal.value && !b.progress) return false
-  if (!selected && ids.value.size && !showOther.value && !ids.value.has(b.tripId || "")) return false
+  if (!selected && props.scope.size && !showOther.value && !inScope(props.scope,b)) return false
   return [b.date,label(b.categoryId),b.remark,l.tripOptions[b.tripId || ""],money(b.amountFen)].join(" ").includes(query.value.trim())
 }))
 function label(id:string) { return l.categoryMap.get(id)?.name || "未分类" }
@@ -62,7 +62,7 @@ function subtotal(row:LineInput) {
       <button class="link" :aria-expanded="expanded" @click="expanded=!expanded">{{expanded?'收起':'选择账单'}}<Glyph name="down"/></button>
     </div>
     <template v-if="expanded">
-      <label v-if="trips.length && l.features.trips" class="check-line"><input type="checkbox" v-model="showOther">也显示行程外的支出</label>
+      <label v-if="trips.length && l.features.trips" class="check-line"><input type="checkbox" v-model="showOther">也显示报销区间或行程外的支出</label>
       <label class="check-line"><input type="checkbox" v-model="personal">也显示未标记报销的个人支出</label>
       <input v-model="query" type="search" placeholder="搜索日期、类别、金额或备注">
       <div class="claim-picker">

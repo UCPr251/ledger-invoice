@@ -82,6 +82,16 @@ export interface Trip {
   note: string
 }
 
+export interface ClaimPeriod {
+  from:string
+  to:string
+}
+
+/** 手选费用可以只关联行程。分期申请另外保存本次区间，保留完整行程快照。 */
+export interface ClaimTrip extends Trip {
+  period?:ClaimPeriod
+}
+
 export interface AllowanceRate {
   name: string
   dailyFen: number
@@ -106,7 +116,7 @@ export type ClaimLine =
 
 export interface Claim extends Progress {
   /** 一份报销单只保存一组行程快照。实际支出仍按原账单的行程归集。 */
-  trips: Trip[]
+  trips: ClaimTrip[]
   /** 草稿中明确排除的费用，后续只提示新出现的项目。 */
   ignored?: {invoiceIds:string[], billIds:string[]}
   supplementOf?: string[]

@@ -41,7 +41,7 @@ const eligible=computed(()=>{
 })
 function createClaim() {
   const trips=relatedTrips(eligible.value.flatMap(g=>g.bills),l.tripMap)
-  l.claimEditor={invoiceIds:eligible.value.map(g=>g.invoice.id),tripIds:trips.map(t=>t.id)}
+  l.claimEditor={invoiceIds:eligible.value.map(g=>g.invoice.id),routes:trips}
   if (eligible.value.length!==chosen.value.length) l.notify("仅带入可申请的整张支出发票，共 "+eligible.value.length+" 张")
 }
 const all = computed(() => chosen.value.length === rows.value.length && rows.value.length > 0)

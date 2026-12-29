@@ -1,4 +1,5 @@
-import type {Bill,Category,Claim,Trip} from "../model.ts"
+import {periodText,periodTrip} from "./claim-period.ts"
+import type {Bill,Category,Claim,ClaimTrip} from "../model.ts"
 import {addFen,formatFen} from "../money/money.ts"
 import {uppercaseYuan} from "../money/uppercase.ts"
 import {allowanceShares,lineAmount,sumLines} from "./allowance.ts"
@@ -41,7 +42,7 @@ function sectionOf(id:string,categories:ReadonlyMap<string,Category>) {
 
 export interface TripTotal {
   id:string
-  trip?:Trip
+  trip?:ClaimTrip
   invoiceFen:number
   expenseFen:number
   allowanceFen:number
@@ -54,7 +55,7 @@ export interface TripTotal {
 /** 一张票只归档一次，逐笔归集实际发生的支出。申请金额的调整按费用分摊，到账用实际回款分配。 */
 export function tripTotals(claim:Claim,bills:readonly Bill[],recovered:ReadonlyMap<string,number>) {
   const groups=new Map<string,TripTotal>()
-  function group(id="",trip?:Trip) {
+  function group(id="",trip?:ClaimTrip) {
     let current=groups.get(id)
     if (!current) {
       current={id,trip,invoiceFen:0,expenseFen:0,allowanceFen:0,totalFen:0,requestedFen:0,paidFen:0,bills:[]}
@@ -140,10 +141,10 @@ export function claimText(claim:Claim,report:ReturnType<typeof claimReport>,tota
   if (claim.trips.length) {
     const span=tripSpan(claim.trips)
     rows.push([claim.trips.length+" 个行程","覆盖 "+span.days+" 天","重叠 "+span.overlap+" 天","间隔 "+span.gaps+" 天"])
-    rows.push(["行程","路线","起止日期","行程天数","有票支出","无票支出","补贴","费用小计","申请分摊",...(claim.state==="paid"?["实际到账"]:[]),"项目或备注"])
+    rows.push(["行程","路线","本次报销区间","本期天数","完整行程","有票支出","无票支出","补贴","费用小计","申请分摊",...(claim.state==="paid"?["实际到账"]:[]),"项目或备注"])
     for (const row of totals.values()) {
       const t=row.trip
-      rows.push([label(row.id),t?tripRoute(t):"",t?t.from+" 至 "+t.to:"",t?tripDays(t)+" 天":"",
+      rows.push([label(row.id),t?tripRoute(t):"",t?periodText(t):"",t?tripDays(periodTrip(t))+" 天":"",t?t.from+" 至 "+t.to:"",
         ...[row.invoiceFen,row.expenseFen,row.allowanceFen,row.totalFen,row.requestedFen].map(formatFen),
         ...(claim.state==="paid"?[formatFen(row.paidFen)]:[]),t?.note || ""])
     }

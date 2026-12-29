@@ -1,13 +1,13 @@
 import { accounting, metricBills } from "@/domain/bills/accounting.ts"
 import type { ClaimEditorOptions } from "./claim-draft.ts"
-import { claimAdditions, sourceClaims, supplementTrips } from "@/domain/bills/claim-costs.ts"
+import { claimAdditions, planClaimTrips, supplementTrips } from "@/domain/bills/claim-costs.ts"
 import { tripTotals } from "@/domain/bills/claim-report.ts"
 import { allowanceUsage, tripLabel } from "@/domain/bills/trip-days.ts"
 import { indexClaimBills } from "@/domain/bills/workflow.ts"
 import { checkLinks, defaultAllowance, pendingByTrip, pendingExpenses } from "@/domain/bills/allowance.ts"
 import { computed, inject, markRaw, reactive, ref, shallowRef, type InjectionKey } from "vue"
 import { currentMonthKey, monthRange } from "@/domain/bills/dates.ts"
-import { defaults, type Basis, type Features, type Trip, type Claim } from "@/domain/model.ts"
+import { defaults, type Basis, type Features, type Trip, type Claim, type ClaimTrip } from "@/domain/model.ts"
 import type { Bill, Category, CustomIcon, Rule, InvoiceDatePreference } from "@/domain/model.ts"
 import type { InvoiceIndexRow } from "@/storage/normalize.ts"
 import type { LedgerRepository } from "@/storage/repository.ts"
@@ -70,10 +70,14 @@ export function createLedger(repo: LedgerRepository, bookName: () => string, sav
     c.id,claimAdditions(c,pending.value),
   ])))
 
-  function claimTrips(routes:Trip[],source?:Claim) {
-    const parents=source ? source.supplementOf ?? [source.id] : sourceClaims(routes,claimIndex.value.byTrip)
-    const scope=source ? supplementTrips(routes,pending.value) : routes
-    claimEditor.value={tripIds:scope.map(t=>t.id),supplementOf:parents}
+  function claimTrips(trips:ClaimTrip[],source?:Claim) {
+    if (source) {
+      const routes=supplementTrips(trips,pending.value)
+      claimEditor.value={routes,supplementOf:source.supplementOf ?? [source.id]}
+      return
+    }
+    const {routes,supplementOf}=planClaimTrips(trips,claimIndex.value)
+    claimEditor.value={routes,supplementOf}
   }
   const budget = ref<number | null>(null)
   const invoiceDate = ref<InvoiceDatePreference>("actual")
